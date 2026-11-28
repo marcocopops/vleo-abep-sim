@@ -175,3 +175,31 @@ button:hover {
 #hk-mode[data-mode='NOMINAL'] {
   color: var(--accent);
 }
+
+.env {
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.env output {
+  font-variant-numeric: tabular-nums;
+}
+
+.env input {
+  width: 100%;
+  margin: 0.4rem 0;
+}
+
+.env p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+#hk-dens-status[data-ok='true'] {
+  color: var(--accent);
+}
+
+#hk-dens-status[data-ok='false'] {
+  color: #f85149;
+}

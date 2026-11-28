@@ -1,4 +1,5 @@
 import './style.css';
+import { DEFAULT_ENV } from './emu/board';
 import type { MainToWorker, WorkerToMain } from './emu/protocol';
 import { GroundLink } from './link/ground';
 import { cobsEncode } from './link/cobs';
@@ -111,6 +112,21 @@ $('tc-nominal').onclick = () => sendTc('set mode NOMINAL', tcSetMode(MODE.NOMINA
 $('tc-params').onclick = () =>
   sendTc('get HK_PERIOD_MS, FW_BUILD_ID', tcGetParams([PARAM.HK_PERIOD_MS, PARAM.FW_BUILD_ID]));
 $('tc-corrupt').onclick = sendCorrupted;
+
+// Density slider: log10 of the density in pg/m³. A manual input until the M3 physics model,
+// which will send the same 'env' message.
+const densityInput = $('density') as HTMLInputElement;
+const densityValue = $('density-value');
+const showDensity = (pgM3: number) => {
+  densityValue.textContent = (pgM3 * 1e-15).toExponential(2);
+};
+densityInput.value = String(Math.log10(DEFAULT_ENV.densityPgM3));
+showDensity(DEFAULT_ENV.densityPgM3);
+densityInput.oninput = () => {
+  const densityPgM3 = Math.round(10 ** Number(densityInput.value));
+  showDensity(densityPgM3);
+  send({ type: 'env', densityPgM3 });
+};
 
 async function loadFirmware(): Promise<void> {
   const url = new URL('fw/firmware.bin', document.baseURI);
