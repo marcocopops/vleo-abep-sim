@@ -38,6 +38,17 @@ target_include_directories(fw_core PUBLIC ${FW_SRC})
 target_compile_options(fw_core PRIVATE ${STRICT} ${SANITIZE})
 
 
+# Golden vectors: generated header from shared/vectors/*.json (ICD §12).
+file(GLOB VECTOR_FILES CONFIGURE_DEPENDS ${REPO_ROOT}/shared/vectors/*.json)
+set(VECTORS_H ${CMAKE_CURRENT_BINARY_DIR}/generated/golden_vectors.h)
+add_custom_command(
+    OUTPUT ${VECTORS_H}
+    COMMAND node ${REPO_ROOT}/tools/vectors/to-c-header.mjs ${REPO_ROOT}/shared/vectors ${VECTORS_H}
+    DEPENDS ${VECTOR_FILES} ${REPO_ROOT}/tools/vectors/to-c-header.mjs
+    COMMENT "Generating golden_vectors.h"
+)
+add_custom_target(golden_vectors DEPENDS ${VECTORS_H})
+
 enable_testing()
 
 function(fw_unit_test name)
@@ -53,4 +64,10 @@ fw_unit_test(test_cobs)
 fw_unit_test(test_deframer)
 fw_unit_test(test_packet)
 fw_unit_test(test_ringbuf)
+fw_unit_test(test_golden_vectors)
 
+add_dependencies(test_golden_vectors golden_vectors)
+target_include_directories(test_golden_vectors PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# The IDs this suite checked, compared with the vector files by `make vectors-check` (GV-3).
+target_compile_definitions(test_golden_vectors PRIVATE
+    GV_IDS_OUT="${REPO_ROOT}/build/vectors-c.txt")

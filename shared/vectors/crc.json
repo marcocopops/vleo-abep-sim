@@ -1,0 +1,39 @@
+{
+  "description": "CRC-16/CCITT-FALSE (ICD \u00a74.3)",
+  "generated_by": "tools/vectors/make_vectors.py (do not edit by hand)",
+  "vectors": [
+    {
+      "id": "crc-check-123456789",
+      "kind": "crc",
+      "input": "313233343536373839",
+      "crc": "29B1",
+      "source": "CRC catalogue check value"
+    },
+    {
+      "id": "crc-empty",
+      "kind": "crc",
+      "input": "",
+      "crc": "FFFF",
+      "source": "initial value only"
+    },
+    {
+      "id": "crc-single-zero",
+      "kind": "crc",
+      "input": "00",
+      "crc": "E1F0"
+    },
+    {
+      "id": "crc-all-ff-8",
+      "kind": "crc",
+      "input": "FFFFFFFFFFFFFFFF",
+      "crc": "97DF"
+    },
+    {
+      "id": "crc-ping-tc-header",
+      "kind": "crc",
+      "input": "1810C00000031101",
+      "crc": "E228",
+      "source": "ICD \u00a710 TC(17,1)"
+    }
+  ]
+}
