@@ -81,6 +81,46 @@ Branch `m1-ground-link`, not pushed.
   only when a TM is actually queued, so gaps seen on the ground are real losses.
 - **Sanitizers in host tests:** ASan and UBSan turn silent out-of-bounds accesses and
   undefined behaviour into test failures. That is cheap on the host and impossible on the MCU.
+- **Changing a few bits of a register (worked example: UARTIFLS).**
+  - *The Pico SDK* is Raspberry Pi's C library for the RP2040 (v2.3.1, `/opt/pico-sdk`).
+    Its functions, such as `uart_set_irqs_enabled()`, are compiled into our firmware and
+    run on the (emulated) CPU.
+  - *Register:* a 32-bit value at a fixed address that controls hardware. UARTIFLS is at
+    `0x40034000` (UART0 base) + `0x34` (offset) = `0x40034034`. Bits 5:3 are **RXIFLSEL**
+    (RX interrupt FIFO level select: `000` = interrupt at 4 bytes) and bits 2:0 are
+    TXIFLSEL. The reset value is `0x12` = `010 010` (half full for both). A **mask** says
+    which bits to change: `0x38` = `0011 1000` = bits 5, 4, 3.
+  - *`*addr`:* `addr` is a pointer holding the register's address, and `*addr` reads the
+    value at that address, i.e. reads the register. Its type is `io_rw_32 *`
+    (`volatile uint32_t`), so the compiler really performs every access.
+  - *`hw_write_masked(addr, values, mask)`* (`hardware/address_mapped.h`) sets only the
+    masked bits: `hw_xor_bits(addr, (*addr ^ values) & mask)`. `*addr ^ values` is 1
+    wherever the current bit differs from the wanted one; `& mask` keeps only the
+    differences inside the mask. The result is exactly the bits to flip.
+  - *XOR alias* (RP2040 datasheet §2.1.2, "Atomic Register Access"): each peripheral
+    register is reachable at four addresses.
+
+    | Address | Writing V does |
+    |---|---|
+    | +`0x0000` | register = V |
+    | +`0x1000` (XOR) | register ^= V |
+    | +`0x2000` (SET) | register \|= V |
+    | +`0x3000` (CLR) | register &= ~V |
+
+    The hardware applies the change in one bus write and never touches bits outside V.
+    A plain read-modify-write would write back *all* bits, and could undo a change made
+    by an interrupt handler between the read and the write.
+  - *Real Pico:* read `0x12`; `(0x12 ^ 0) & 0x38` = `0x10` (only bit 4); write `0x10` to
+    the XOR alias; `0x12 ^ 0x10` = `0x02`. RXIFLSEL is `000`, TXIFLSEL is unchanged.
+  - *rp2040js* has no UARTIFLS register and no XOR hardware, so this produces three
+    warnings (`docs/emulator-support.md`):
+    1. The SDK's `*addr` read returns `0xFFFFFFFF` (unimplemented).
+    2. The SDK writes `(0xFFFFFFFF ^ 0) & 0x38` = `0x38` to the XOR alias. To emulate it,
+       `BasePeripheral.writeUint32Atomic` reads the register again (`0xFFFFFFFF`).
+    3. It writes `0xFFFFFFFF ^ 0x38` = `0xFFFFFFC7`, which is stored nowhere. JavaScript's
+       `^` is signed, so the value is −57, printed as `0x-39`.
+
+    The lost setting is harmless: rp2040js raises the RX interrupt on every byte anyway.
 
 ### Open issues
 - **Owner approval needed:** ICD v0.3 §13 (six clarifications made during implementation).
