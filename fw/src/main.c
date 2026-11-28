@@ -10,6 +10,7 @@
 
 #include "app/obsw.h"
 #include "hal/hal_cpu.h"
+#include "hal/hal_i2c.h"
 #include "hal/hal_time.h"
 #include "hal/hal_uart.h"
 
@@ -29,6 +30,7 @@ int main(void)
     };
 
     hal_uart_init();
+    hal_i2c_init();
     hal_time_start_tick(OBSW_TICK_MS);
     obsw_init(&cfg, hal_time_ms());
 

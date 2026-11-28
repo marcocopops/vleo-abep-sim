@@ -1,7 +1,8 @@
-/* Mode manager (ICD §8.3, §9; REQ-MOD-001, REQ-MOD-002, REQ-MOD-004). */
+/* Mode manager (ICD §8.3, §9; REQ-MOD-001, REQ-MOD-002, REQ-MOD-004, REQ-SENS-002). */
 #ifndef APP_MODE_H
 #define APP_MODE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Not called mode_t: that name is taken by <sys/types.h> on the host. */
@@ -17,6 +18,12 @@ obsw_mode_t mode_get(void);
 
 /* End of initialisation: BOOT -> SAFE, raises MODE_CHANGED (cause boot). */
 void mode_boot_complete(void);
+
+/*
+ * While inhibited, SAFE -> NOMINAL is NOT_ALLOWED (REQ-SENS-002). Cleared by
+ * mode_init().
+ */
+void mode_inhibit_nominal(bool inhibit);
 
 /*
  * Handle a mode-change TC. Returns TC_FAIL_NONE if accepted, else the TM(1,2)

@@ -24,7 +24,8 @@ uint16_t hk_get(hk_counter_t c)
     return s_counters[c];
 }
 
-size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s)
+size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s,
+                     const dens_mon_state_t *dens)
 {
     if (cap < HK_SID1_LEN) {
         return 0u;
@@ -39,5 +40,9 @@ size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime
     pkt_put_u16(&out[14], s_counters[HK_CNT_LINK_CRC_ERRORS]);
     pkt_put_u16(&out[16], s_counters[HK_CNT_EVENTS_SENT]);
     pkt_put_u16(&out[18], s_counters[HK_CNT_EVENTS_DROPPED]);
+    pkt_put_u32(&out[20], dens->density);
+    out[24] = (uint8_t)dens->status;
+    out[25] = 0u; /* reserved */
+    pkt_put_u16(&out[26], dens->read_failures);
     return HK_SID1_LEN;
 }

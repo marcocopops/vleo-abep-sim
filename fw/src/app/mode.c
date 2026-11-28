@@ -23,6 +23,7 @@ static const transition_t k_transitions[3][MODE_VALUES] = {
 };
 
 static obsw_mode_t s_mode;
+static bool s_nominal_inhibited;
 
 static void switch_mode(obsw_mode_t to, uint8_t cause)
 {
@@ -34,6 +35,12 @@ static void switch_mode(obsw_mode_t to, uint8_t cause)
 void mode_init(void)
 {
     s_mode = MODE_BOOT;
+    s_nominal_inhibited = false;
+}
+
+void mode_inhibit_nominal(bool inhibit)
+{
+    s_nominal_inhibited = inhibit;
 }
 
 obsw_mode_t mode_get(void)
@@ -55,6 +62,10 @@ uint16_t mode_request(uint8_t requested, uint16_t *fail_data)
     if (requested < MODE_VALUES) {
         const size_t row = (size_t)s_mode;
         tr = (row < 3u) ? k_transitions[row][requested] : TR_NOT_ALLOWED;
+    }
+    /* The only change to NOMINAL in the table is from SAFE. */
+    if ((tr == TR_CHANGE) && (requested == (uint8_t)MODE_NOMINAL) && s_nominal_inhibited) {
+        tr = TR_NOT_ALLOWED;
     }
     switch (tr) {
     case TR_CHANGE:

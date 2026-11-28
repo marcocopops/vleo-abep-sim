@@ -28,6 +28,7 @@ target_compile_options(unity PRIVATE ${SANITIZE})
 
 # Code under test: the same sources as the firmware build, minus hal/ and main.c.
 add_library(fw_core STATIC
+    ${FW_SRC}/app/dens_mon.c
     ${FW_SRC}/app/events.c
     ${FW_SRC}/app/hk.c
     ${FW_SRC}/app/mode.c
@@ -54,6 +55,11 @@ add_library(fw_support STATIC
 target_include_directories(fw_support PUBLIC fakes support)
 target_link_libraries(fw_support PUBLIC fw_core unity)
 target_compile_options(fw_support PRIVATE ${STRICT} ${SANITIZE})
+
+# The code under test calls the HAL, which the fakes implement, so the two static
+# libraries need each other. Declaring both directions makes CMake repeat them on
+# the link line, so that the linker finds every fake whatever a test references.
+target_link_libraries(fw_core PRIVATE fw_support)
 
 # Golden vectors: generated header from shared/vectors/*.json (ICD §12).
 file(GLOB VECTOR_FILES CONFIGURE_DEPENDS ${REPO_ROOT}/shared/vectors/*.json)
@@ -82,6 +88,7 @@ fw_unit_test(test_deframer)
 fw_unit_test(test_packet)
 fw_unit_test(test_ringbuf)
 fw_unit_test(test_dens01)
+fw_unit_test(test_dens_mon)
 fw_unit_test(test_tm_tx)
 fw_unit_test(test_hk)
 fw_unit_test(test_mode)

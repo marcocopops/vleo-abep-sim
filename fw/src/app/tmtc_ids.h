@@ -43,6 +43,7 @@
 #define EVT_MODE_CHANGED      0x0002u
 #define EVT_LINK_ERRORS       0x0003u
 #define EVT_LOG               0x00F0u
+#define EVT_DENS_INIT_FAILED  0x0100u
 
 /* MODE_CHANGED causes. */
 #define MODE_CAUSE_TC         0u

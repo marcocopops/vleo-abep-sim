@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/dens_mon.h"
 #include "app/mode.h"
 
 typedef enum {
@@ -17,8 +18,8 @@ typedef enum {
     HK_CNT_COUNT,
 } hk_counter_t;
 
-/* SID 1 application data length at M1. */
-#define HK_SID1_LEN 20u
+/* SID 1 application data length (M1: 20 bytes; M2 appended 8). */
+#define HK_SID1_LEN 28u
 
 void hk_init(void);
 
@@ -27,6 +28,7 @@ void hk_count(hk_counter_t c);
 uint16_t hk_get(hk_counter_t c);
 
 /* Write SID 1 into out (HK_SID1_LEN bytes). Returns the length written. */
-size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s);
+size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s,
+                     const dens_mon_state_t *dens);
 
 #endif

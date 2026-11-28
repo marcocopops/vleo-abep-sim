@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "app/dens_mon.h"
 #include "app/events.h"
 #include "app/hk.h"
 #include "app/mode.h"
@@ -19,7 +20,8 @@ static uint32_t s_hk_ticks_left;
 static void send_hk(uint32_t now_ms)
 {
     uint8_t data[HK_SID1_LEN];
-    const size_t n = hk_build_sid1(data, sizeof data, mode_get(), now_ms / 1000u);
+    const size_t n =
+        hk_build_sid1(data, sizeof data, mode_get(), now_ms / 1000u, dens_mon_state());
     (void)tm_send(SVC_HOUSEKEEPING, SUB_HK_REPORT, data, n, now_ms);
     s_hk_ticks_left = params_get(PARAM_HK_PERIOD_MS) / OBSW_TICK_MS;
 }
@@ -46,6 +48,8 @@ void obsw_init(const obsw_config_t *cfg, uint32_t now_ms)
 
     /* REQ-MOD-001: boot event, then the first HK reports SAFE. */
     raise_boot_event(cfg);
+    /* REQ-SENS-002: without an identified sensor, NOMINAL is refused until reset. */
+    mode_inhibit_nominal(!dens_mon_init());
     mode_boot_complete();
     events_flush(now_ms);
     send_hk(now_ms);
@@ -91,6 +95,9 @@ void obsw_rx_byte(uint8_t byte, uint32_t now_ms)
 
 void obsw_tick(uint32_t now_ms)
 {
+    /* Before HK, so that HK carries this cycle's value (REQ-SENS-001). */
+    dens_mon_tick();
+
     if (s_hk_ticks_left > 0u) {
         s_hk_ticks_left--;
     }
