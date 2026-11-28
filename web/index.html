@@ -29,6 +29,7 @@
           <span class="key"><i class="line orbit"></i>current orbit</span>
           <span class="key"><i class="line start"></i>start orbit (200 km)</span>
           <span class="key"><i class="line limit"></i>re-entry limit (120 km)</span>
+          <span class="key"><i class="line plume"></i>plume: thrust</span>
         </p>
       </section>
       <section class="panel">
@@ -67,7 +68,7 @@
           <div id="physics"></div>
           <div class="physics-actions">
             <button id="restart-orbit" type="button" title="Put the satellite back at its starting point. The firmware keeps running">Restart orbit</button>
-            <p>Simplified and not to scale. No thruster until M4, so the satellite falls.</p>
+            <p>Simplified and not to scale. In NOMINAL mode the firmware cancels the drag it estimates. It holds the altitude, but does not regain what was lost. In SAFE mode the satellite falls.</p>
           </div>
         </section>
         <section class="panel">

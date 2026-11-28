@@ -95,7 +95,7 @@ export class Charts {
         fromZero: true,
         series: [
           { label: 'Drag', color: COLORS.drag, digits: 2, value: (s) => s.dragN * 1e3 },
-          { label: 'Thrust (no thruster until M4)', color: COLORS.thrust, digits: 2, value: (s) => s.thrustN * 1e3 },
+          { label: 'Thrust', color: COLORS.thrust, digits: 2, value: (s) => s.thrustN * 1e3 },
         ],
       },
     ];

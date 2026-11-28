@@ -15,7 +15,13 @@ const COLORS = {
   body: '#e6edf3',
   panel: '#9887ef',
   intake: '#00a888',
+  // Only used for the plume. Checked against the other colours and the background, also for
+  // colour-blind vision.
+  plume: '#ff9bf5',
 };
+
+/** Plume length in pixels per newton: 36 px at PPU-01's 6 mN. */
+const PLUME_PX_PER_N = 6000;
 
 export class OrbitView {
   private readonly ctx: CanvasRenderingContext2D;
@@ -92,6 +98,17 @@ export class OrbitView {
     ctx.save();
     ctx.translate(pose.x, pose.y);
     ctx.rotate(pose.heading);
+    // Plume behind the body: its length is proportional to the actual thrust
+    const plume = m.thrustN * PLUME_PX_PER_N;
+    if (plume > 0) {
+      ctx.fillStyle = COLORS.plume;
+      ctx.beginPath();
+      ctx.moveTo(-10, -4);
+      ctx.lineTo(-10 - plume, 0);
+      ctx.lineTo(-10, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Solar panels, edge-on to the airflow
     ctx.fillStyle = COLORS.panel;
     ctx.fillRect(-8, -8, 13, 3);

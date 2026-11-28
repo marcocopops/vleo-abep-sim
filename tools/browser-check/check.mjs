@@ -45,6 +45,9 @@ const PAUSE_SETTLE_MS = 500; // messages sent before the pause have arrived
 const PAUSE_WAIT_MS = 1000;
 const RESET_WAIT_MS = 2000;
 const RESTART_WAIT_MS = 2500; // at least two housekeeping reports
+const SETTLE_MS = 2500; // a mode change, the output ramp (600 ms at most) and a new housekeeping report
+const HOLD_MS = 4000; // the same time in SAFE and in NOMINAL, to compare the altitude changes
+const PLUME = { what: 'plume', canvas: '#orbit', rgb: [0xff, 0x9b, 0xf5] };
 
 /** Run the page through the whole check and return what it showed at each step. */
 export async function collect(evaluate) {
@@ -78,10 +81,41 @@ export async function collect(evaluate) {
   await sleep(RESTART_WAIT_MS);
   const afterRestart = await panels();
 
+  // Closed loop: the same wall time in SAFE, then in NOMINAL, then back to SAFE.
+  const safeStart = await panels();
+  const plumeSafe = await evaluate(pixelsJs(PLUME));
+  await sleep(HOLD_MS);
+  const safeEnd = await panels();
+  await click('tc-nominal');
+  await sleep(SETTLE_MS);
+  const nominalStart = await panels();
+  const plumeNominal = await evaluate(pixelsJs(PLUME));
+  await sleep(HOLD_MS);
+  const nominalEnd = await panels();
+  await click('tc-safe');
+  await sleep(SETTLE_MS);
+  const backToSafe = await panels();
+  const plumeBack = await evaluate(pixelsJs(PLUME));
+
+  // A firmware reset while paused also power-cycles PPU-01: the thrust shown must be 0.
+  await click('tc-nominal');
+  await sleep(SETTLE_MS);
+  await click('run'); // pause
+  await sleep(PAUSE_SETTLE_MS);
+  const pausedThrusting = await panels();
+  await click('reset');
+  await sleep(PAUSE_SETTLE_MS);
+  const pausedReset = await panels();
+  await click('run');
+  const loop = {
+    safeStart, safeEnd, nominalStart, nominalEnd, backToSafe, pausedThrusting, pausedReset,
+    plumeSafe, plumeNominal, plumeBack,
+  };
+
   await click('bench');
   await sleep(BENCH_WAIT_MS);
   const bench = (await evaluate(CONSOLE_JS)).split('\n').find((l) => l.includes('benchmark:')) ?? '';
-  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, pixels, stats, bench };
+  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, pixels, stats, bench };
 }
 
 /** Known, documented console messages that are not failures (docs/emulator-support.md). */
@@ -96,7 +130,7 @@ const EXPECTED_LOGS = [
 
 /** Judge the collected result. Returns a list of failure messages (empty = pass). */
 export function verdict(result, logs) {
-  const { link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, pixels, stats, bench } = result;
+  const { link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, pixels, stats, bench } = result;
   const hkBefore = before.hk;
   const failures = [];
   const lines = link.split('\n');
@@ -153,6 +187,39 @@ export function verdict(result, logs) {
     failures.push(`uptime ${uptime(afterReset)} -> ${uptime(afterRestart)} s: Restart orbit must not reset the firmware`);
   }
 
+  // Closed loop. The exact checks are in web/tests/ppu01-system.test.ts and
+  // closed-loop-system.test.ts. This one covers the page: messages, panels and drawing.
+  const thrust = (p) => Number(p.physics['Thrust (mN)']);
+  const drag = (p) => Number(p.physics['Drag (mN)']);
+  for (const [when, p, plume] of [
+    ['in SAFE', loop.safeStart, loop.plumeSafe],
+    ['back in SAFE', loop.backToSafe, loop.plumeBack],
+  ]) {
+    if (p.hk.Mode !== 'SAFE') failures.push(`HK mode ${p.hk.Mode} ${when}, expected SAFE`);
+    if (thrust(p) !== 0) failures.push(`thrust ${thrust(p)} mN ${when}, expected 0`);
+    if (Number(p.hk['Thrust command (mN)']) !== 0) failures.push(`thrust command not 0 ${when}`);
+    if (plume !== 0) failures.push(`plume visible ${when} (${plume} pixels)`);
+  }
+  for (const [when, p] of [['at the start of NOMINAL', loop.nominalStart], ['later in NOMINAL', loop.nominalEnd]]) {
+    if (p.hk.Mode !== 'NOMINAL') failures.push(`HK mode ${p.hk.Mode} ${when}, expected NOMINAL`);
+    if (p.hk['Thruster unit'] !== 'OK') failures.push(`thruster unit ${p.hk['Thruster unit']} ${when}, expected OK`);
+    if (!(Number(p.hk['Thrust measured (mN)']) > 1)) failures.push(`measured thrust not above 1 mN ${when}`);
+    if (!(Math.abs(thrust(p) / drag(p) - 1) <= 0.05)) {
+      failures.push(`thrust ${thrust(p)} mN, drag ${drag(p)} mN ${when}, expected within 5 %`);
+    }
+  }
+  if (!(loop.plumeNominal >= MIN_PIXELS)) failures.push(`plume not visible in NOMINAL (${loop.plumeNominal} pixels)`);
+  const fallSafe = altitude(loop.safeStart) - altitude(loop.safeEnd);
+  const fallNominal = altitude(loop.nominalStart) - altitude(loop.nominalEnd);
+  if (!(fallSafe > 0.03)) failures.push(`altitude fell by only ${fallSafe.toFixed(3)} km in SAFE`);
+  if (!(Math.abs(fallNominal) < 0.1 * fallSafe)) {
+    failures.push(`altitude fell by ${fallNominal.toFixed(3)} km in NOMINAL and ${fallSafe.toFixed(3)} km in SAFE`);
+  }
+  if (!(thrust(loop.pausedThrusting) > 1)) failures.push('no thrust in NOMINAL before the paused reset');
+  if (thrust(loop.pausedReset) !== 0) {
+    failures.push(`thrust ${thrust(loop.pausedReset)} mN after a firmware reset while paused, expected 0`);
+  }
+
   DRAWN.forEach(({ what, canvas }, i) => {
     if (!(pixels[i] >= MIN_PIXELS)) failures.push(`${what} not visible in ${canvas} (${pixels[i]} pixels)`);
   });
@@ -185,6 +252,15 @@ export function report(result, logs, failures) {
         `measured ${hk['Density (kg/m³)']} (${hk['Density sensor']}), uptime ${hk['Uptime (s)']} s`,
     );
   }
+  const { loop } = result;
+  for (const step of ['safeStart', 'safeEnd', 'nominalStart', 'nominalEnd', 'backToSafe', 'pausedThrusting', 'pausedReset']) {
+    const { hk, physics } = loop[step];
+    console.log(
+      `${step}: ${hk.Mode}, altitude ${physics['Altitude (km)']} km, drag ${physics['Drag (mN)']} mN, ` +
+        `thrust ${physics['Thrust (mN)']} mN, PPU ${hk['Thruster unit']}`,
+    );
+  }
+  console.log(`plume: SAFE ${loop.plumeSafe} px, NOMINAL ${loop.plumeNominal} px, back in SAFE ${loop.plumeBack} px`);
   console.log(`--- link console ---\n${result.link.trim()}`);
   console.log(`--- console (${logs.length}) ---\n${logs.join('\n')}`);
   console.log(failures.length ? `FAIL\n  ${failures.join('\n  ')}` : 'PASS');

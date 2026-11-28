@@ -28,6 +28,8 @@ function post(msg: WorkerToMain, transfer: Transferable[] = []): void {
 
 let firmware: Uint8Array | null = null;
 let machine: Machine | null = null;
+/** Recreated with the machine: a firmware reset also power-cycles the devices. */
+let board: Board | null = null;
 /** Device inputs. They belong to the outside world, so a firmware reset does not change them. */
 const env: BoardEnv = { ...DEFAULT_ENV };
 /** Goes up each time a machine is created: emulated time restarts from 0. */
@@ -57,7 +59,7 @@ function createMachine(): void {
     onUartByte: (port: UartPort, byte: number) => uartBuf[port].push(byte),
     onLog: (level, source, message) => post({ type: 'log', level, source, message }),
   });
-  new Board(machine, env);
+  board = new Board(machine, env);
   boot++;
   timePostedNs = 0;
   targetNanos = 0;
@@ -82,11 +84,11 @@ function flushUart(): void {
   }
 }
 
-/** Send the emulated time if it has advanced by at least `minNs`. */
+/** Send the emulated time and the thrust if time has advanced by at least `minNs`. */
 function postTime(minNs: number): void {
-  if (!machine || machine.nanos - timePostedNs < minNs) return;
+  if (!machine || !board || machine.nanos - timePostedNs < minNs) return;
   timePostedNs = machine.nanos;
-  post({ type: 'time', boot, emuNs: timePostedNs });
+  post({ type: 'time', boot, emuNs: timePostedNs, thrustN: board.ppu01.outputUn * 1e-6 });
 }
 
 function maybePostStats(now: number): void {
@@ -195,6 +197,7 @@ self.onmessage = (ev: MessageEvent<MainToWorker>) => {
       const wasRunning = running;
       pause();
       createMachine();
+      postTime(0); // also when paused: the thrust is back to 0
       if (wasRunning) start();
       break;
     }

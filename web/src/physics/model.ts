@@ -37,7 +37,7 @@ export function speedAt(altitudeM: number): number {
 }
 
 export class OrbitModel {
-  /** Thrust along the velocity, N. Stays 0 in the page until PPU-01 (M4). */
+  /** Thrust along the velocity, N. In the page, the output of PPU-01 (§4). */
   thrustN = 0;
 
   private altitude = START_ALTITUDE_M;

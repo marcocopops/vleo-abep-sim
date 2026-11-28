@@ -171,6 +171,10 @@ button:hover {
   border-top: 2px dotted #dc3c3d;
 }
 
+.key .line.plume {
+  border-top: 4px solid #ff9bf5;
+}
+
 .side {
   display: flex;
   flex-direction: column;
@@ -279,10 +283,12 @@ button:hover {
   color: #f85149;
 }
 
-#hk-dens-status[data-ok='true'] {
+#hk-dens-status[data-ok='true'],
+#hk-ppu-status[data-ok='true'] {
   color: var(--accent);
 }
 
-#hk-dens-status[data-ok='false'] {
+#hk-dens-status[data-ok='false'],
+#hk-ppu-status[data-ok='false'] {
   color: #f85149;
 }

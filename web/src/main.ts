@@ -89,6 +89,7 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
       if (msg.port === 0) ground.receive(msg.bytes);
       break;
     case 'time': {
+      model.thrustN = msg.thrustN;
       const steps = simClock.stepsDue(msg.boot, msg.emuNs);
       for (let i = 0; i < steps && !model.reentered; i++) {
         model.step();
@@ -141,7 +142,7 @@ $('tc-params').onclick = () =>
   sendTc('get HK_PERIOD_MS, FW_BUILD_ID', tcGetParams([PARAM.HK_PERIOD_MS, PARAM.FW_BUILD_ID]));
 $('tc-corrupt').onclick = sendCorrupted;
 
-/** Give the sensor the physics density. */
+/** Give the sensor the physics density. The thrust comes back in the 'time' messages. */
 function sendEnv(): void {
   send({ type: 'env', densityPgM3: model.densityPgM3 });
 }
