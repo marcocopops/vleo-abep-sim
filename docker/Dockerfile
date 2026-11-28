@@ -5,9 +5,10 @@
 #   - Arm GNU Toolchain (arm-none-eabi-gcc) for the RP2040 firmware
 #   - Raspberry Pi Pico SDK (no submodules, we do not use USB, Wi-Fi or BT)
 #   - picotool, built here so the SDK never downloads it during a firmware build
+#   - Unity (C unit test framework) for the host firmware tests
 #
 # Every input is pinned: base image by digest, Debian packages by snapshot date,
-# toolchain by SHA-256, Pico SDK and picotool by tag *and* commit hash.
+# toolchain by SHA-256, Pico SDK, picotool and Unity by tag *and* commit hash.
 # Versions and licenses are recorded in docs/third-party.md.
 
 # Node 24.22.3 LTS on Debian 13 (trixie), the Node line rp2040js CI uses.
@@ -20,6 +21,8 @@ ARG PICO_SDK_TAG=2.3.1
 ARG PICO_SDK_COMMIT=079c6f39023649b154152db30f1d781e884879bc
 ARG PICOTOOL_TAG=2.3.1
 ARG PICOTOOL_COMMIT=2041936441b48a3cc53ae3da9e805229fe8f4e18
+ARG UNITY_TAG=v2.7.0
+ARG UNITY_COMMIT=b6763fbd9cedfacaa89e2ad9fd00d615a234e355
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -57,6 +60,11 @@ RUN git clone --quiet --depth 1 --branch "${PICOTOOL_TAG}" https://github.com/ra
  && rm -rf /tmp/picotool
 ENV picotool_DIR=/opt/picotool/picotool
 ENV PATH=/opt/picotool/picotool:$PATH
+
+# Unity (ThrowTheSwitch, MIT): only src/unity.c is compiled, by fw/tests/CMakeLists.txt.
+RUN git clone --quiet --depth 1 --branch "${UNITY_TAG}" https://github.com/ThrowTheSwitch/Unity.git /opt/unity \
+ && test "$(git -C /opt/unity rev-parse HEAD)" = "${UNITY_COMMIT}"
+ENV UNITY_PATH=/opt/unity
 
 # The Makefile runs containers as the host user; give npm a writable cache.
 ENV npm_config_cache=/tmp/.npm
