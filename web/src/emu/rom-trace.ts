@@ -1,12 +1,13 @@
-// Diagnostic: record how firmware uses the boot ROM (16 KB at 0x00000000-0x00003FFF,
-// RP2040 datasheet §2.2.1 address map; rp2040js: RP2040.bootrom = Uint32Array(4096)).
+// Diagnostic: record how firmware uses the boot ROM (16 KB at 0x00000000-0x00003FFF;
+// rp2040js: RP2040.bootrom = Uint32Array(4096), src/rp2040.ts).
 // Feeds the "ROM usage" section of docs/emulator-support.md, which is the specification
 // for the project's own minimal bootrom stub (blocking for M6).
 //
-// RP2040 datasheet §2.8.3 ("Bootrom Contents"): at ROM offset 0x14 is a 16-bit pointer to the
-// public function table, at 0x16 a 16-bit pointer to the public data table, and at 0x18 a
-// 16-bit pointer to the table lookup function. Each table is a list of (16-bit code,
-// 16-bit pointer) pairs terminated by code 0; codes are two ASCII characters, e.g. 'M','C'.
+// ROM header layout, from pico-bootrom-rp2040 bootrom/bootrom_rt0.S: after the vectors,
+// 0x10 'M','u' magic, 0x12 compatibility byte, 0x13 ROM version, then 16-bit pointers to the
+// function table (0x14), the data table (0x16) and table_lookup+1 (0x18). Each table is a list
+// of (16-bit code, 16-bit pointer) pairs terminated by code 0; codes are two ASCII characters,
+// e.g. 'M','C' (bootrom_rt0.S function_table; SDK boot/bootrom_constants.h ROM_TABLE_CODE).
 
 import type { Machine } from './machine';
 
