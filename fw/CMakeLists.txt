@@ -17,8 +17,8 @@ pico_sdk_init()
 set(FW_VERSION "unknown" CACHE STRING "Firmware version string (git describe)")
 set(FW_BUILD_ID "0" CACHE STRING "First 8 hex digits of the git commit, as a C integer (0x...)")
 
-# Layering (CLAUDE.md §4): app/ -> services/ -> (nothing); hal/ wraps the Pico SDK.
-# app/ and services/ are also built on the host by fw/tests/CMakeLists.txt.
+# Layering (CLAUDE.md §4): app/ -> services/, drivers/ -> hal/, which wraps the Pico SDK.
+# app/, services/ and drivers/ are also built on the host by fw/tests/CMakeLists.txt.
 set(FW_SOURCES
     src/main.c
     src/app/events.c
@@ -28,12 +28,14 @@ set(FW_SOURCES
     src/app/params.c
     src/app/tc_dispatch.c
     src/app/tm.c
+    src/drivers/dens01.c
     src/services/cobs.c
     src/services/crc16.c
     src/services/deframer.c
     src/services/packet.c
     src/services/ringbuf.c
     src/hal/hal_cpu.c
+    src/hal/hal_i2c.c
     src/hal/hal_time.c
     src/hal/hal_uart.c
 )
@@ -49,7 +51,7 @@ target_compile_definitions(vleo_fw PRIVATE FW_VERSION="${FW_VERSION}" FW_BUILD_I
 set_source_files_properties(${FW_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-Wall;-Wextra;-Werror;-Wconversion;-Wshadow")
 
-target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_irq hardware_sync hardware_uart)
+target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_i2c hardware_irq hardware_sync hardware_uart)
 
 # Keep the dependency on the RP2040 boot ROM as small as possible: use the
 # compiler's (libgcc/newlib) floating point, memcpy/memset and bit operations

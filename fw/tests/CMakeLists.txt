@@ -1,7 +1,7 @@
-# Host unit tests for fw/src/app and fw/src/services (REQ-QUA-003).
+# Host unit tests for fw/src/app, services and drivers (REQ-QUA-003).
 #
 # Built with the host gcc. The Pico SDK is deliberately NOT on the include path:
-# if app/ or services/ included an SDK header, this build would fail.
+# if app/, services/ or drivers/ included an SDK header, this build would fail.
 # Run with `make fw-test`.
 cmake_minimum_required(VERSION 3.13...3.31)
 project(vleo_fw_tests C)
@@ -35,6 +35,7 @@ add_library(fw_core STATIC
     ${FW_SRC}/app/params.c
     ${FW_SRC}/app/tc_dispatch.c
     ${FW_SRC}/app/tm.c
+    ${FW_SRC}/drivers/dens01.c
     ${FW_SRC}/services/cobs.c
     ${FW_SRC}/services/crc16.c
     ${FW_SRC}/services/deframer.c
@@ -46,6 +47,7 @@ target_compile_options(fw_core PRIVATE ${STRICT} ${SANITIZE})
 
 # Fakes of the HAL and test helpers.
 add_library(fw_support STATIC
+    fakes/fake_hal_i2c.c
     fakes/fake_hal_uart.c
     support/tm_capture.c
 )
@@ -79,6 +81,7 @@ fw_unit_test(test_cobs)
 fw_unit_test(test_deframer)
 fw_unit_test(test_packet)
 fw_unit_test(test_ringbuf)
+fw_unit_test(test_dens01)
 fw_unit_test(test_tm_tx)
 fw_unit_test(test_hk)
 fw_unit_test(test_mode)
