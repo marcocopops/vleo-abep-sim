@@ -206,7 +206,7 @@ Browser
 | M3  | Physics & animation | Toy orbit model, satellite animation, altitude/density/thrust charts; DENS-01 reads the physics |
 | M4  | Closed loop | PPU-01 over SPI (or documented fallback if SPI is unsupported); control loop; modes BOOT/SAFE/NOMINAL; plume visible when thrusting; altitude reacts |
 | M5  | Faults & environment | UI controls: solar storm, sensor NACK/stuck/noise, clogged intake, PPU fault; firmware FDIR reactions visible as events and mode changes |
-| M6  | Polish & deploy | README EN/ES with GIF, About panel, architecture doc, homelab deploy + GitHub Pages mirror, CI green |
+| M6  | Polish & deploy | README EN/ES with GIF, About panel, architecture doc, homelab deploy + GitHub Pages mirror, CI green. **Blocking:** rp2040js `bootromB1` replaced by the project's own MIT-licensed minimal bootrom stub (implementing the ROM usage listed in `docs/emulator-support.md`); no third-party ROM image is served |
 | M7  | Power | INA219 model (real register map) + driver; eclipse; LOW_POWER mode |
 | M8  | GNSS | NMEA over UART1, parser with unit tests; altitude-hold control law |
 | M9  | Watchdog & memory faults | Watchdog (if emulated), bit flip in the parameter store detected by checksum, reset cause reported after reboot |
