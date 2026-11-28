@@ -1,6 +1,6 @@
 # Requirements — vleo-abep-sim firmware
 
-Owner: Marc-Antoine Meunier · Status: **draft v0.3** (v0.2: M1 review; v0.3: M2 review, see `docs/verification.md`)
+Owner: Marc-Antoine Meunier · Status: **draft v0.4** (v0.2: M1 review; v0.3: M2 review; v0.4: M4 review, see `docs/verification.md`)
 
 ## Conventions
 
@@ -45,7 +45,7 @@ REQ-MOD-001: at M1 only a power-on reset is observable in the emulator; the rese
 |---|---|---|
 | REQ-MOD-001 | After any reset, the firmware shall emit a boot event containing the reset cause, followed by a first housekeeping TM reporting SAFE mode. | T |
 | REQ-MOD-002 | The firmware shall leave SAFE mode for NOMINAL mode only on an accepted mode-change TC (acknowledged by TM(1,1)). | T |
-| REQ-MOD-003 | In SAFE mode, the firmware shall command zero thrust. | T |
+| REQ-MOD-003 | In SAFE mode, every thrust command sent by the firmware shall be zero. | T |
 | REQ-MOD-004 | The firmware shall reject a mode-change TC that is not allowed by the mode transition table in `docs/icd-tmtc.md` §8.3. | T |
 
 ## Density sensor (DENS-01) — M2
@@ -61,10 +61,11 @@ Note: "valid" in REQ-SENS-001 is defined in `docs/devices/dens01.md` §5. Stuck-
 
 | ID | Requirement | Verif. |
 |---|---|---|
-| REQ-CTL-001 | In NOMINAL mode, the firmware shall compute a thrust command every `CTRL_PERIOD` that compensates the drag estimated from the measured density. | T |
+| REQ-CTL-001 | In NOMINAL mode, the firmware shall compute a thrust command every `CTRL_PERIOD` that compensates the drag estimated from the measured density. If there is no valid measurement in that period, the command shall be zero. | T |
 | REQ-CTL-002 | The firmware shall saturate the thrust command to the range [0, `THRUST_MAX`]. | T |
-| REQ-CTL-003 | When the measured density is below `DENSITY_MIN`, the firmware shall command zero thrust and emit an "insufficient intake" event. | T |
-| REQ-PPU-001 | The firmware shall send the thrust command to PPU-01 over SPI every `CTRL_PERIOD` and read back its status, as specified in `docs/devices/ppu01.md`. | T |
+| REQ-CTL-003 | In NOMINAL mode, when the measured density is below `DENSITY_MIN`, the firmware shall command zero thrust. It shall emit one "insufficient intake" event each time this condition begins; for the event, the condition ends when the density reaches 110 % of `DENSITY_MIN` or the firmware leaves NOMINAL mode. | T |
+| REQ-PPU-001 | After a successful identification check (REQ-PPU-002), the firmware shall send the thrust command to PPU-01 over SPI every `CTRL_PERIOD` and read back its status, as specified in `docs/devices/ppu01.md`. | T |
+| REQ-PPU-002 | At boot, the firmware shall check the PPU-01 identifier; if the reply is invalid or the identifier does not match, it shall remain in SAFE mode until the next reset, rejecting any TC that requests NOMINAL mode, send no thrust command, and emit an event. | T |
 
 ## Fault detection and recovery — M5
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v0.4.** The §13 clarifications (v0.3) still await owner approval. v0.4: DENS-01 additions from the approved M2 plan, listed in §14. v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
+| Status | **v0.5.** v0.5: PPU-01 and control additions from the approved M4 plan, listed in §15. The §13 clarifications (v0.3) still await owner approval. v0.4: DENS-01 additions from the approved M2 plan, listed in §14. v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M1 |
@@ -230,10 +230,18 @@ SID.
 | 24 | u8 | `dens_status` | status of the latest DENS-01 check or read, codes in `docs/devices/dens01.md` §5 | M2 |
 | 25 | u8 | Reserved | 0 | M2 |
 | 26 | u16 | `dens_read_failures` | periodic reads without a valid value since boot, saturating | M2 |
-| — | | *appended at M4: PPU state, thrust command, measured thrust* | | M4 |
+| 28 | u8 | `ppu_status` | status of the latest PPU-01 check or exchange, codes in `docs/devices/ppu01.md` §5 | M4 |
+| 29 | u8 | `ppu_flags` | PPU-01 `STATUS` (`ppu01.md` §2.4) from the last valid reply, 0 if none since boot | M4 |
+| 30 | u8 | `ppu_fault_code` | PPU-01 `FAULT_CODE` (`ppu01.md` §2.4) from the last valid reply, 0 if none since boot | M4 |
+| 31 | u8 | Reserved | 0 | M4 |
+| 32 | u16 | `thrust_cmd` | µN: thrust command of the latest control cycle, 0 if the PPU-01 boot check failed | M4 |
+| 34 | u16 | `thrust_meas` | µN: thrust reported by PPU-01 in the last valid reply, 0 if none since boot | M4 |
+| 36 | u16 | `ppu_errors` | exchanges with a status other than `OK` since boot, saturating | M4 |
+| 38 | u16 | Reserved | 0 | M4 |
 
 M1 total: 20 bytes of application data, 34-byte TM packet.
 M2 total: 28 bytes of application data, 42-byte TM packet.
+M4 total: 40 bytes of application data, 54-byte TM packet.
 
 ### 7.3 Events: TM(5,x)
 
@@ -252,7 +260,9 @@ Application data:
 | `0x0003` | `LINK_ERRORS` | 2 | `u16` discarded frames, `u16` of which CRC errors, since the last `LINK_ERRORS` event |
 | `0x00F0` | `LOG` | 1 | 1 .. 64 bytes ASCII text, no terminator (debug log, replaces printf) |
 | `0x0100` | `DENS_INIT_FAILED` | 3 | DENS-01 boot check failed (REQ-SENS-002): `u8` status (`docs/devices/dens01.md` §5), `u8` expected identifier, `u8` received identifier (0 if none was read) |
-| `0x0101`–`0x01FF` | FDIR events | 3 or 4 | Defined at M4/M5 |
+| `0x0101` | `PPU_INIT_FAILED` | 3 | PPU-01 boot check failed (REQ-PPU-002): `u8` status (`docs/devices/ppu01.md` §5), `u8` expected identifier, `u8` received identifier (0 if the reply checksum is wrong) |
+| `0x0102` | `INSUFFICIENT_INTAKE` | 3 | Density below `DENSITY_MIN` in NOMINAL (REQ-CTL-003): `u32` density, `u32` `DENSITY_MIN`, both in pg/m³. Sent once each time the condition begins |
+| `0x0103`–`0x01FF` | FDIR events | 3 or 4 | Defined at M5 |
 
 **Rate limit:** `LINK_ERRORS` is sent at most once per second, aggregating the
 errors in between. Other events are queued (8 entries); when the queue is full
@@ -283,7 +293,7 @@ reads back with (20,1) if needed.
 |---|---|---|---|---|---|---|
 | `0x0001` | `HK_PERIOD_MS` | u32 | ms | 100..10000, multiple of 100 (the scheduler tick); a new value takes effect after the report in progress | 1000 | yes |
 | `0x0002` | `FW_BUILD_ID` | u32 | — | — | first 8 hex digits of the git commit, 0 if unknown | no (set → `NOT_ALLOWED`) |
-| `0x0100`+ | Control law and FDIR thresholds | | | | | defined at M4/M5 |
+| `0x0100`+ | Control law and FDIR thresholds | | | | | defined at M5 |
 
 Parameters live in RAM and return to their defaults on reset (persistence and
 checksum: M9).
@@ -305,8 +315,8 @@ current mode, columns the requested mode. Transitions made by the firmware itsel
 `BAD_VALUE` means the mode can never be commanded, and `NOT_ALLOWED` that it
 cannot be commanded from the current mode. A rejected TC gets TM(1,2) and the mode
 does not change. On a change, the firmware sends TM(1,1), then event `MODE_CHANGED`.
-**Condition on SAFE → `NOMINAL`:** if the DENS-01 boot check failed (REQ-SENS-002),
-this request is rejected with `NOT_ALLOWED` until the next reset.
+**Condition on SAFE → `NOMINAL`:** if the DENS-01 or the PPU-01 boot check failed
+(REQ-SENS-002, REQ-PPU-002), this request is rejected with `NOT_ALLOWED` until the next reset.
 
 "accepted, no change" sends TM(1,1) and no event. `LOW_POWER` becomes commandable
 at M7, when this table is revised.
@@ -398,3 +408,14 @@ None of these changes the meaning of v0.2. They fix details that v0.2 left open.
 2. **§7.3:** new event `0x0100` `DENS_INIT_FAILED`.
 3. **§8.3:** SAFE → `NOMINAL` is `NOT_ALLOWED` if the DENS-01 boot check failed.
    Before this, a TC could enter NOMINAL without a working sensor, against REQ-SENS-002.
+
+## 15. Changes in v0.5 (M4, from the approved M4 plan)
+
+1. **§7.2:** SID 1 grows from 28 to 40 bytes. The PPU-01 status, flags, fault code and
+   error count, the thrust command and the measured thrust are appended. A ground
+   segment that knows these fields still accepts 20-byte and 28-byte reports, and
+   shows the missing fields as unknown.
+2. **§7.3:** new events `0x0101` `PPU_INIT_FAILED` and `0x0102` `INSUFFICIENT_INTAKE`.
+3. **§8.2:** the control-law values are compile-time constants at M4. Parameters from
+   `0x0100` are defined at M5.
+4. **§8.3:** SAFE → `NOMINAL` is also `NOT_ALLOWED` if the PPU-01 boot check failed.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1, to be reviewed by Marc-Antoine |
+| Status | Draft v0.2, to be reviewed by Marc-Antoine (v0.2: thrust from PPU-01 and the firmware's drag estimate, M4) |
 | Drafted by | Claude |
 | Applies from | M3 |
 
@@ -32,8 +32,9 @@ change the result (for the same thrust). On a firmware reset, the count starts a
 from 0 and the satellite stays where it is. The unfinished part of a step (less than
 `STEP_S` of simulated time) is dropped.
 
-The physics runs on the page's main thread and the sensor in the worker, so each
-density value reaches the sensor after a short message delay.
+The physics runs on the page's main thread and the devices in the worker. Each density
+value therefore reaches the sensor, and each thrust value reaches the physics, after a
+short message delay (§8).
 
 ## 2. State and constants
 
@@ -100,8 +101,11 @@ Each step computes the forces from the state at its start, then updates `h` and
 `θ` (explicit Euler). The altitude changes by less than 1 m per step at the start, so
 a smaller step gives almost the same result (checked by a unit test).
 
-Thrust is an input of the model. **The page always uses 0 until M4**, when PPU-01
-is added. Until then, the satellite falls.
+Thrust is an input of the model. From M4 it is the **actual output of PPU-01**
+(`docs/devices/ppu01.md` §3.2), not the firmware's command. The worker sends it with
+the emulated time, and the physics uses it for the steps due at that time. A firmware
+reset also power-cycles the devices, so thrust returns to 0. The output does not depend
+on the air entering the intake until M5.
 
 ## 5. Re-entry
 
@@ -129,6 +133,36 @@ With the constants above and no thrust. Screen times are for 1.00× real time.
   forces such as solar pressure.
 - Attitude, lift, and winds or an atmosphere that turns with Earth.
 - Solar activity (M5), eclipse and power (M7).
+- The effect of the intake on thrust: a clogged intake comes at M5.
 - How the intake changes the air density: DENS-01 gets the density of the open
   atmosphere.
 - Heating and break-up during re-entry.
+
+## 8. Closed loop: the firmware's drag estimate
+
+The firmware only measures density. It estimates the drag with the formula in §4 and the
+same `Cd` and `S`, but it does not know its altitude until GNSS (M8). It therefore uses
+the circular speed at 200 km, `v² = μ / (R + 200 km)` = 6.066e7 m²/s²:
+
+```
+D / ρ = ½ · v² · Cd · S = 1.33453e7 N per kg/m³ = 13 345 pN per pg/m³
+thrust (µN) = (density (pg/m³) · 13345 + 500000) / 1000000      rounded, 64-bit product
+```
+
+The result is limited to `THRUST_MAX` (`docs/devices/ppu01.md` §4). The code is
+`fw/src/app/ctrl.c`. If `Cd`, `S` or the start altitude change in `config.ts`, this
+constant must change too.
+
+- **This is feedforward:** the firmware cancels the drag it estimates, and does not
+  correct the altitude. The satellite holds its altitude but does not regain what it
+  has lost. Altitude hold comes at M8.
+- **Speed error:** `v²` at 180 km is 0.3 % higher than at 200 km, so the estimate is
+  0.3 % too low there.
+- **Delay:** the sensor sample, the 100 ms control period, the output ramp and the two
+  message delays make thrust lag behind drag. Density changes by at most about 3.2 % per
+  second of emulated time (the day/night variation), so a 0.2 s lag is an error of at
+  most about 0.6 %. It has the opposite sign when density rises and falls, so it mostly
+  cancels out over an orbit. There is no altitude feedback loop that a delay could
+  make oscillate.
+- **Limit:** drag reaches `THRUST_MAX` at about 178 km on the day side, and at about
+  168 km on average over an orbit. Well below that, the orbit cannot be held.
