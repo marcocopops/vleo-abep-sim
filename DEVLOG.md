@@ -1,5 +1,97 @@
 # DEVLOG
 
+## 2026-11-29: M3 Physics and animation
+
+Branch `m3-physics`, not pushed. `fw/`, `shared/vectors/`, the ICD, the requirements and the
+device documents are unchanged.
+
+### Done
+- **Docs:** `docs/physics.md` (draft), the M3 part of `docs/verification.md`, uPlot in
+  `docs/third-party.md`, the README status, and `tools/README.md`.
+- **Physics** (`web/src/physics/`): a nearly circular orbit with drag, an exponential atmosphere
+  with a day/night variation, a thrust input (0 until M4), and re-entry at 120 km. `SimClock`
+  turns emulated time into fixed 1 s steps.
+- **Link to the firmware:** the worker sends a `time` message about every 20 ms of emulated
+  time. The page advances the physics and returns the density with the existing `env` message.
+- **Page:** orbit animation, three uPlot charts, and a physics panel with **Restart orbit**. The
+  density chart shows the model as a line and the firmware's values as points. The M2 slider
+  is gone.
+- **System test:** over a full orbit, every density reported by the real firmware matches the
+  physics within the sensor noise.
+- `make check` (firmware and host tests rebuilt from scratch): exit 0. 14/14 host test
+  executables, 130/130 Vitest tests (22 new), all 53 vectors checked by both suites, web build
+  OK, zero compiler warnings (only the known TinyUSB CMake message).
+- `make browser-check`: PASS in headless Chrome 156 and Firefox 158, at 1.00× real time. In both,
+  the measured density was within 2 % of the true one at both compared points (limit: 5 %).
+- **Looked at the page** in headless Chrome screenshots, at 1280 px (after 75 s, more than one
+  orbit, then after the fixes) and 390 px wide. That showed three layout problems, now fixed:
+  the toolbar made the page too wide on narrow screens, the "raw frames" toggle overlapped its
+  header border (there since M1), and there was empty space under the orbit view.
+
+### Decisions
+Accepted by Marc-Antoine with the M3 plan:
+- 20 kg, 0.2 m², time warp 90 and a ±30 % day/night variation. These are demo values: one
+  orbit takes about 59 s on screen and loses 1.2 km.
+- After re-entry, the model stops until Restart orbit. A firmware reset does not move the
+  satellite. The slider is removed, and thrust is shown as a true 0. uPlot 1.6.32 for the charts.
+- **Two browser checks replaced, because they used the slider.** They compared HK with a fixed
+  value (±0.2 %). Now HK must be within 5 % of the page's true density, which changes by up to
+  3.4 % between two reports. The exact check is in the new system test. No other existing
+  test or check was loosened, and the M2 system tests are unchanged.
+
+Made during implementation:
+- Each `time` message carries a boot number. Without it, a message sent just before a firmware
+  reset but received after it could be mistaken for time from the new boot.
+- Firmware points are drawn under the model line, or they would hide it.
+- The chart colours were checked with a script for colour-blind separation and contrast against
+  the panel colour, not chosen by eye.
+
+### Concepts introduced (for interview prep)
+- **Three kinds of time:** wall-clock (the viewer), emulated (the RP2040's clock) and simulated
+  (the orbit, 90 times faster than emulated time). The firmware's 100 ms control period is
+  therefore 9 s of orbit. M4's control law has to work with that.
+- **Fixed time steps:** with a variable step, the result would depend on when messages happen
+  to arrive. Here the number of steps comes from the total emulated time, so the same emulated
+  time (and thrust) always gives the same orbit. Adding up small differences would also add up
+  rounding errors.
+- **Explicit Euler:** work out the rates at the start of a step and apply them for the whole
+  step. It is simple, and accurate enough when little changes during a step. Halving the step
+  is a quick way to check that.
+- **Drag makes a satellite speed up:** the orbital energy is −μ/2a. Drag removes energy, so the
+  orbit gets lower, and lower circular orbits are faster. The fall releases twice the energy
+  that drag removes. The other half becomes speed.
+- **Scale height:** the climb that divides the air density by e. With 40 km, falling from 200 to
+  120 km multiplies the density by e² (about 7.4), so the fall gets faster and faster.
+- **Checking a model independently:** the energy test uses work = force × distance, not the
+  model's altitude formula. An error in that formula would make the two disagree.
+- **Telemetry sampling and delay:** housekeeping is a sample taken once per second, so it is
+  always a little old. Comparing it with the current true value gives an error even with a
+  perfect sensor. The system test compares it with the value at the time of the read.
+
+### Open issues
+- **Owner review needed:** `docs/physics.md` (draft v0.1). Still waiting for approval:
+  `docs/devices/dens01.md` v0.1 and ICD §13, plus the wording of requirements v0.3 and ICD
+  v0.4 (§14).
+- **`DENSITY_MIN` (TBC):** in this model, 2e-11 kg/m³ is at about 292 km (278–303 km between
+  night and day), well above the start orbit. I suggest keeping it, and confirming it at M4.
+- **Message delay (M4):** physics and firmware exchange messages between threads, so a busy
+  page delays them. This is fine while only density is sent. M4 also sends thrust back, so the
+  M4 plan must look at how the delay affects the control loop.
+- The re-entry display has not been seen in a browser (about 28 min to reach). Only the model's
+  stop is tested.
+- The charts have no table view. The panels show the current values, and hovering shows
+  past ones, but only with a pointer.
+- The page was only looked at in headless Chrome, not in Firefox or on a real phone.
+- `.vscode/` is untracked and was left alone.
+- Carried over: the `bootromB1` replacement (blocks M6), the project license, the newlib notices
+  and now uPlot's MIT notice (M6), I2C bus timeouts and recovery (M5), and a test on a real Pico
+  (M13).
+
+### Next step
+M4, closed loop: PPU-01 over SPI (first check what rp2040js supports), the control law, zero
+thrust in SAFE, and the plume. It needs `docs/devices/ppu01.md` from Marc-Antoine, or a draft for
+him to approve. Thrust goes into the model through `OrbitModel.thrustN`.
+
 ## 2026-11-28: M2 Density sensor (DENS-01)
 
 Branch `m2-dens01`, not pushed.

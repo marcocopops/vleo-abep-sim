@@ -1,7 +1,7 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 and M2 implemented.** All tests below exist and pass (`make check`).
+Status: **M1 to M3 implemented.** All tests below exist and pass (`make check`).
 
 ## Tagging convention
 
@@ -71,6 +71,23 @@ Level **D** = unit test of the virtual device or the bus adapter (Vitest).
 The C timeout path is only tested with the fake HAL: the virtual devices always
 answer or send NACK, so a real bus timeout is not exercised. Real I2C timing,
 pull-ups and the NACK behaviour of a real chip are not verified until M13.
+
+## M3: physics and animation
+
+M3 adds no firmware requirement, and `fw/` does not change. The physics is checked against
+`docs/physics.md`, with section numbers in the test titles. TS tests are in `web/tests/`.
+
+| Subject | Level | Tests | What they check |
+|---|---|---|---|
+| REQ-SENS-001 | S | `physics-system.test.ts`: `REQ-SENS-001: housekeeping follows the physics density over a full orbit` | The real firmware over one orbit, with the physics advanced every 20 ms of emulated time. Each HK density equals the true density at the sensor read behind it, within the sensor noise (plus half an LSB of rounding), and follows the day/night variation |
+| Model | Unit | `physics/model.test.ts` (9 tests) | Density, orbit period, energy balance (independent of the model's altitude formula), thrust against drag, step size, re-entry and restart, and density inside the DENS-01 valid range during the whole fall |
+| Time | Unit | `physics/sim-clock.test.ts` (5 tests) | The grouping of the reports does not change the result; pause; firmware reset |
+| Page logic | Unit | `ui/history.test.ts` (4 tests), `ui/orbit-geometry.test.ts` (3 tests) | Sampling, limit, firmware values never repeated; altitude order, flight direction |
+| Worker and page | Manual | `make browser-check` (Chrome and Firefox) | HK density within 5 % of the page's true density, twice, and both change; altitude falls, stops on pause, does not rise on a firmware reset, and returns to about 200 km on Restart orbit; expected colours drawn in the orbit view and charts |
+
+The browser check is not part of `make check` or CI. It runs in headless browsers, and its
+colour checks do not judge the layout. The re-entry display is not checked in a browser,
+because it takes about 28 min to reach. Only the model's stop is tested.
 
 ### How the C suite reads the JSON vectors
 
