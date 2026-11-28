@@ -1,0 +1,134 @@
+# Physics: toy orbit model
+
+| | |
+|---|---|
+| Status | Draft v0.1, to be reviewed by Marc-Antoine |
+| Drafted by | Claude |
+| Applies from | M3 |
+
+This is a **toy model**. It gives the firmware a world that reacts plausibly, and
+it is not a prediction tool. The constants were chosen for the demo. They do not
+describe a real satellite, and the atmosphere is not a published model.
+
+Code: `web/src/physics/`. All constants are in `web/src/physics/config.ts`.
+
+## 1. Time
+
+There are three kinds of time:
+
+| Time | What it is |
+|---|---|
+| **Wall-clock** | Time for the person watching |
+| **Emulated** | The RP2040's clock. At 1.00× real time it follows the wall clock. It stops on Pause, and restarts from 0 on a firmware reset |
+| **Simulated** | The satellite's orbit. It advances `TIME_WARP` times faster than emulated time, and a firmware reset does not change it |
+
+The physics follows **emulated** time, never the wall clock. If the emulator slows
+down or pauses, so does the orbit.
+
+The model advances in fixed steps of `STEP_S`. After each boot, the number of steps
+done is always `floor(emulated time × TIME_WARP / STEP_S)`. The worker reports the
+emulated time about every 20 ms, but the way these reports are grouped does not
+change the result (for the same thrust). On a firmware reset, the count starts again
+from 0 and the satellite stays where it is. The unfinished part of a step (less than
+`STEP_S` of simulated time) is dropped.
+
+The physics runs on the page's main thread and the sensor in the worker, so each
+density value reaches the sensor after a short message delay.
+
+## 2. State and constants
+
+The state is the altitude `h` and the orbit angle `θ` (0 at the start, increasing
+in the direction of flight).
+
+| Constant | Name in `config.ts` | Value |
+|---|---|---|
+| Time warp | `TIME_WARP` | 90 |
+| Step | `STEP_S` | 1 s (simulated) |
+| Earth's gravitational parameter μ | `MU` | 3.986004418e14 m³/s² |
+| Earth radius R (spherical) | `EARTH_RADIUS_M` | 6 371 km |
+| Start altitude | `START_ALTITUDE_M` | 200 km |
+| Re-entry altitude | `REENTRY_ALTITUDE_M` | 120 km |
+| Reference altitude h0 | `REF_ALTITUDE_M` | 200 km |
+| Density at h0, ρ0 | `REF_DENSITY` | 2e-10 kg/m³ |
+| Scale height H | `SCALE_HEIGHT_M` | 40 km |
+| Day/night variation A | `DIURNAL_AMPLITUDE` | 0.3 |
+| Angle of the density maximum θ_day | `DIURNAL_PEAK_RAD` | 0 |
+| Mass m | `MASS_KG` | 20 kg |
+| Frontal area S | `AREA_M2` | 0.2 m² |
+| Drag coefficient Cd | `DRAG_COEFF` | 2.2 |
+
+## 3. Atmosphere
+
+```
+ρ = ρ0 · exp(−(h − h0) / H) · (1 + A · cos(θ − θ_day))
+```
+
+- The **scale height** H is the climb that divides the density by e (about 2.72).
+- The cosine stands for the real atmosphere's day-side bulge, with its maximum under
+  the Sun. Here that is +30 % by day and −30 % by night. Density and drag therefore
+  rise and fall once per orbit.
+
+The sensor receives the density in pg/m³ (1 kg/m³ = 1e15 pg/m³).
+
+## 4. Drag and orbit
+
+For a circular orbit of radius `a = R + h`:
+
+```
+n = √(μ / a³)                angular rate
+v = n · a                    speed
+D = ½ · ρ · v² · Cd · S      drag
+```
+
+The orbital energy per kilogram is `ε = −μ / (2a)`. Thrust `T` and drag act along
+the velocity, so they change it at the rate `dε/dt = (T − D) · v / m`. Since
+`dε/da = μ / (2a²)` and `μ = n² · a³`:
+
+```
+dh/dt = da/dt = 2 · (T − D) / (m · n)
+dθ/dt = n
+```
+
+The orbit is assumed to stay circular, which is a good approximation as long as
+`T − D` is small. With `T = D`, the altitude does not change.
+
+**Drag makes the satellite go faster.** When it loses energy, it falls to a lower
+orbit, where the circular speed `√(μ/a)` is higher. The fall releases twice as much
+potential energy as drag removes, and the other half becomes speed.
+
+Each step computes the forces from the state at its start, then updates `h` and
+`θ` (explicit Euler). The altitude changes by less than 1 m per step at the start, so
+a smaller step gives almost the same result (checked by a unit test).
+
+Thrust is an input of the model. **The page always uses 0 until M4**, when PPU-01
+is added. Until then, the satellite falls.
+
+## 5. Re-entry
+
+At or below `REENTRY_ALTITUDE_M`, the altitude is held at that limit, the model
+stops and the page shows "re-entry". The firmware keeps running and keeps measuring
+the last density. **Restart orbit** puts the satellite back at its starting point
+without resetting the firmware. A firmware reset does not move the satellite.
+
+## 6. Resulting values
+
+With the constants above and no thrust. Screen times are for 1.00× real time.
+
+| | |
+|---|---|
+| Orbit at 200 km | 5 301 s (58.9 s on screen) |
+| Drag at the start (day side) | 3.47 mN |
+| Altitude lost in the first orbit | about 1.2 km |
+| Time to 190 km / 120 km | about 7.2 min / 28.5 min on screen |
+| Highest density before re-entry | about 1.7e-9 kg/m³, inside the DENS-01 valid range |
+| `DENSITY_MIN` (2e-11 kg/m³, TBC) reached at | 278 km (night) to 303 km (day), 292 km on average |
+
+## 7. Not modelled
+
+- Elliptical orbits, the third dimension, Earth's shape and rotation, and other
+  forces such as solar pressure.
+- Attitude, lift, and winds or an atmosphere that turns with Earth.
+- Solar activity (M5), eclipse and power (M7).
+- How the intake changes the air density: DENS-01 gets the density of the open
+  atmosphere.
+- Heating and break-up during re-entry.
