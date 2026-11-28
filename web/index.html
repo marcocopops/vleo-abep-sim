@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vleo-abep-sim</title>
+  </head>
+  <body>
+    <header>
+      <h1>vleo-abep-sim</h1>
+      <p>Real RP2040 firmware (Pico SDK) running in the rp2040js emulator, in a Web Worker.</p>
+    </header>
+    <div class="toolbar">
+      <button id="run" type="button">Run</button>
+      <button id="reset" type="button">Reset</button>
+      <button id="bench" type="button" title="Measure raw emulator speed">Benchmark</button>
+      <span id="stats">starting…</span>
+    </div>
+    <section class="panel">
+      <h2>UART0 · 115200 8N1</h2>
+      <pre id="uart0" aria-live="polite"></pre>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
