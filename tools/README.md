@@ -1,0 +1,21 @@
+# tools/
+
+Manual checks and experiments. They are **not** part of `make check`, because they need browsers
+on the host.
+
+| Command | What it does |
+|---|---|
+| `make browser-check` (`BROWSERS=chrome\|firefox\|all`) | Builds `fw` and `web/dist`, serves the build with `vite preview` (port 5174), and opens it in **headless** Chrome and/or Firefox with throwaway profiles. After 8 s it checks UART0 (boot line and ≥ 6 banners numbered 1..n), the real-time ratio (1.00 ± 0.10) and the benchmark, and flags unexpected console warnings or errors. Prints the page content, then `PASS`/`FAIL`, and exits non-zero on failure. |
+| `make coldboot-experiment` | Tries to boot the firmware from the boot ROM reset vector instead of boot2. Expected with rp2040js 1.4.3: `COLD BOOT DOES NOT WORK` (see `docs/emulator-support.md`, "Boot"). Re-run after upgrading rp2040js or replacing the boot ROM. |
+
+## How the browser check works
+
+- `browser-check/run.sh` launches the browsers on the host. The Node drivers run in the dev image
+  on the host network, so no browser-automation package is installed anywhere.
+- `browser-check/cdp.mjs` drives Chrome through the raw Chrome DevTools Protocol.
+- `browser-check/bidi.mjs` drives Firefox through WebDriver BiDi (Firefox no longer supports CDP).
+- `browser-check/check.mjs` holds the shared logic: what to read from the page and how to judge it.
+  `EXPECTED_LOGS` lists the documented, harmless console messages.
+- The Ubuntu Firefox snap cannot read profiles outside `~/snap/firefox/`, so on such hosts the
+  temporary profile is created in `~/snap/firefox/common/` and deleted afterwards.
+- Headless speed figures may differ from a normal browser window.

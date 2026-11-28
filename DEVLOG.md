@@ -22,6 +22,9 @@
   Chrome 156 and Firefox 158. Emulated speed: Chrome 99.6 MHz, Node 65–67 MHz, Firefox 52.7 MHz
   (real chip: 125 MHz).
 - `make check`: exit 0, 4/4 tests passing, zero compiler warnings.
+- Repeatable manual checks in `tools/`: `make browser-check` runs headless Chrome and Firefox
+  against the production build (both PASS), and `make coldboot-experiment` reproduces the
+  cold-boot finding.
 
 ### Decisions
 - **Boot ROM:** for now we vendor rp2040js's `bootromB1` (development only). The firmware uses the

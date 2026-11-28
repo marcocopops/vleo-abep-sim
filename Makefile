@@ -19,7 +19,7 @@ FW_BUILD   := build/fw
 FW_VERSION  = $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test web-deps web-dev web-build web-test check clean
+.PHONY: image fw fw-test web-deps web-dev web-build web-test browser-check coldboot-experiment check clean
 
 image: $(STAMP)
 
@@ -55,6 +55,18 @@ web-build: web-deps
 
 web-test: web-deps
 	$(DOCKER_RUN) -w /work/web $(IMAGE) npm test
+
+## Manual checks (not part of `check`) --------------------------------------
+
+# Headless Chrome and Firefox on the host drive the built app (web/dist).
+# BROWSERS=chrome|firefox|all
+BROWSERS ?= all
+browser-check: fw web-build
+	IMAGE=$(IMAGE) tools/browser-check/run.sh $(BROWSERS)
+
+# Does rp2040js boot the firmware from the boot ROM reset vector? (docs/emulator-support.md)
+coldboot-experiment: fw web-deps
+	$(DOCKER_RUN) $(IMAGE) node tools/experiments/coldboot.mjs
 
 ## Aggregate ----------------------------------------------------------------
 
