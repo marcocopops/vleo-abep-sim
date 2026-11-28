@@ -1,79 +1,55 @@
 /*
- * vleo-abep-sim firmware, milestone M0 ("first light").
+ * vleo-abep-sim firmware entry point: hardware init and the main loop.
  *
- * Prints a banner with the uptime on UART0 once per second. This file is
- * deliberately minimal; it is replaced by the layered app/services/drivers/hal
- * structure at M1, when UART0 becomes the binary TM/TC link.
+ * Cooperative scheduling: the UART and timer interrupts only move bytes and
+ * count ticks; all the work happens here, in thread mode, so app/ code never
+ * runs concurrently with itself.
  */
-#include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
-#include "hardware/gpio.h"
-#include "hardware/uart.h"
-#include "pico/time.h"
+#include "app/obsw.h"
+#include "hal/hal_cpu.h"
+#include "hal/hal_time.h"
+#include "hal/hal_uart.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "unknown"
 #endif
-
-/* UART0 on the Pico's default pins: GP0 = TX, GP1 = RX. 115200 8N1. */
-#define GROUND_UART uart0
-#define GROUND_UART_TX_PIN 0u
-#define GROUND_UART_RX_PIN 1u
-#define GROUND_UART_BAUD 115200u
-
-#define BANNER_PERIOD_MS 1000u
-
-/*
- * Format an unsigned 32-bit value in decimal. Writes at most 11 bytes
- * (10 digits + NUL) into buf, which must hold at least 11 bytes.
- * Used instead of printf to keep newlib's formatted I/O out of the image.
- */
-static void u32_to_dec(uint32_t value, char buf[static 11])
-{
-    char tmp[10];
-    size_t n = 0u;
-
-    do {
-        tmp[n++] = (char)('0' + (value % 10u));
-        value /= 10u;
-    } while (value != 0u);
-
-    for (size_t i = 0u; i < n; i++) {
-        buf[i] = tmp[n - 1u - i];
-    }
-    buf[n] = '\0';
-}
-
-static void ground_uart_init(void)
-{
-    (void)uart_init(GROUND_UART, GROUND_UART_BAUD);
-    gpio_set_function(GROUND_UART_TX_PIN, GPIO_FUNC_UART);
-    gpio_set_function(GROUND_UART_RX_PIN, GPIO_FUNC_UART);
-}
+#ifndef FW_BUILD_ID
+#define FW_BUILD_ID 0u
+#endif
 
 int main(void)
 {
-    ground_uart_init();
-    uart_puts(GROUND_UART, "\r\nvleo-abep-sim fw " FW_VERSION " boot\r\n");
+    static const obsw_config_t cfg = {
+        .fw_version = FW_VERSION,
+        .fw_build_id = FW_BUILD_ID,
+        .reset_cause = 0u, /* unknown until M9 */
+    };
 
-    uint32_t uptime_s = 0u;
-    /*
-     * Schedule on absolute time: each deadline is the previous one plus the
-     * period, so the time spent printing does not accumulate as drift
-     * (sleep_ms(1000) in a loop would run slightly slower than 1 Hz).
-     */
-    absolute_time_t next = delayed_by_ms(get_absolute_time(), BANNER_PERIOD_MS);
+    hal_uart_init();
+    hal_time_start_tick(OBSW_TICK_MS);
+    obsw_init(&cfg, hal_time_ms());
 
     for (;;) {
-        sleep_until(next);
-        next = delayed_by_ms(next, BANNER_PERIOD_MS);
-        uptime_s++;
+        uint8_t byte;
+        while (hal_uart_read_byte(&byte)) {
+            obsw_rx_byte(byte, hal_time_ms());
+        }
+        for (uint32_t n = hal_time_take_ticks(); n > 0u; n--) {
+            obsw_tick(hal_time_ms());
+        }
 
-        char num[11];
-        u32_to_dec(uptime_s, num);
-        uart_puts(GROUND_UART, "vleo-abep-sim fw " FW_VERSION " | uptime ");
-        uart_puts(GROUND_UART, num);
-        uart_puts(GROUND_UART, " s\r\n");
+        /*
+         * Sleep until the next interrupt. Interrupts are masked around the check
+         * so that one arriving after it cannot be missed: a pending interrupt
+         * still ends WFI, and its handler runs when the mask is restored.
+         */
+        const uint32_t irq_state = hal_cpu_irq_save();
+        if (!hal_uart_rx_pending() && !hal_time_tick_pending()) {
+            hal_cpu_wfi();
+        }
+        hal_cpu_irq_restore(irq_state);
     }
 }

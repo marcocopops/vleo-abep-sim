@@ -1,0 +1,43 @@
+#include "app/hk.h"
+
+#include "app/tmtc_ids.h"
+#include "services/packet.h"
+
+static uint16_t s_counters[HK_CNT_COUNT];
+
+void hk_init(void)
+{
+    for (size_t i = 0u; i < (size_t)HK_CNT_COUNT; i++) {
+        s_counters[i] = 0u;
+    }
+}
+
+void hk_count(hk_counter_t c)
+{
+    if (s_counters[c] != UINT16_MAX) {
+        s_counters[c]++;
+    }
+}
+
+uint16_t hk_get(hk_counter_t c)
+{
+    return s_counters[c];
+}
+
+size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s)
+{
+    if (cap < HK_SID1_LEN) {
+        return 0u;
+    }
+    out[0] = HK_SID_PLATFORM;
+    out[1] = (uint8_t)mode;
+    pkt_put_u16(&out[2], 0u); /* reserved */
+    pkt_put_u32(&out[4], uptime_s);
+    pkt_put_u16(&out[8], s_counters[HK_CNT_TC_ACCEPTED]);
+    pkt_put_u16(&out[10], s_counters[HK_CNT_TC_REJECTED]);
+    pkt_put_u16(&out[12], s_counters[HK_CNT_TC_DISCARDED]);
+    pkt_put_u16(&out[14], s_counters[HK_CNT_LINK_CRC_ERRORS]);
+    pkt_put_u16(&out[16], s_counters[HK_CNT_EVENTS_SENT]);
+    pkt_put_u16(&out[18], s_counters[HK_CNT_EVENTS_DROPPED]);
+    return HK_SID1_LEN;
+}

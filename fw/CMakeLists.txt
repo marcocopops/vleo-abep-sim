@@ -15,14 +15,33 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 pico_sdk_init()
 
 set(FW_VERSION "unknown" CACHE STRING "Firmware version string (git describe)")
+set(FW_BUILD_ID "0" CACHE STRING "First 8 hex digits of the git commit, as a C integer (0x...)")
 
+# Layering (CLAUDE.md §4): app/ -> services/ -> (nothing); hal/ wraps the Pico SDK.
+# app/ and services/ are also built on the host by fw/tests/CMakeLists.txt.
 set(FW_SOURCES
     src/main.c
+    src/app/events.c
+    src/app/hk.c
+    src/app/mode.c
+    src/app/obsw.c
+    src/app/params.c
+    src/app/tc_dispatch.c
+    src/app/tm.c
+    src/services/cobs.c
+    src/services/crc16.c
+    src/services/deframer.c
+    src/services/packet.c
+    src/services/ringbuf.c
+    src/hal/hal_cpu.c
+    src/hal/hal_time.c
+    src/hal/hal_uart.c
 )
 
 add_executable(vleo_fw ${FW_SOURCES})
 
-target_compile_definitions(vleo_fw PRIVATE FW_VERSION="${FW_VERSION}")
+target_include_directories(vleo_fw PRIVATE src)
+target_compile_definitions(vleo_fw PRIVATE FW_VERSION="${FW_VERSION}" FW_BUILD_ID=${FW_BUILD_ID}u)
 
 # Strict warnings on our own sources only. Pico SDK sources are compiled as
 # part of this target too (they are INTERFACE libraries), and they are not
@@ -30,7 +49,7 @@ target_compile_definitions(vleo_fw PRIVATE FW_VERSION="${FW_VERSION}")
 set_source_files_properties(${FW_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-Wall;-Wextra;-Werror;-Wconversion;-Wshadow")
 
-target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_uart)
+target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_irq hardware_sync hardware_uart)
 
 # Keep the dependency on the RP2040 boot ROM as small as possible: use the
 # compiler's (libgcc/newlib) floating point, memcpy/memset and bit operations
@@ -41,8 +60,7 @@ pico_set_double_implementation(vleo_fw compiler)
 pico_set_mem_ops_implementation(vleo_fw compiler)
 pico_set_bit_ops_implementation(vleo_fw compiler)
 
-# No stdio at all: UART0 is driven directly by the application (and becomes
-# the binary TM/TC link at M1).
+# No stdio at all: UART0 carries only the binary TM/TC link (docs/icd-tmtc.md).
 pico_enable_stdio_uart(vleo_fw 0)
 pico_enable_stdio_usb(vleo_fw 0)
 

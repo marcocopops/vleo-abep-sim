@@ -1,5 +1,5 @@
-// M0 "first light": boot the real firmware (built by `make fw`) in rp2040js under Node,
-// without the browser and without wall-clock pacing.
+// "First light": boot the real firmware (built by `make fw`) in rp2040js under Node,
+// without the browser and without wall-clock pacing; plus the boot ROM usage checks.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,8 @@ import { benchmarkInterpreter } from '../src/emu/bench';
 import { bootromB1 } from '../src/emu/bootrom';
 import { Machine } from '../src/emu/machine';
 import { RomTracer, romSymbols } from '../src/emu/rom-trace';
+import { EVENT } from '../src/link/tmtc';
+import { Ground } from './helpers/ground';
 
 const FIRMWARE_PATH = fileURLToPath(new URL('../public/fw/firmware.bin', import.meta.url));
 const NS_PER_S = 1e9;
@@ -22,47 +24,30 @@ beforeAll(() => {
   }
 });
 
-/** Boot the firmware and collect UART0 lines with the emulated time they completed at. */
+/** Boot the firmware; UART output is not needed by the ROM checks below. */
 function boot(seconds: number) {
-  const lines: { text: string; atNs: number }[] = [];
-  let current = '';
-  const machine = new Machine(bootromB1, firmware, {
-    onUartByte: (port, byte) => {
-      if (port !== 0) return;
-      const ch = String.fromCharCode(byte);
-      if (ch === '\n') {
-        lines.push({ text: current, atNs: machine.nanos });
-        current = '';
-      } else if (ch !== '\r') {
-        current += ch;
-      }
-    },
-  });
-  return { machine, lines, run: () => machine.runUntil(seconds * NS_PER_S) };
+  const machine = new Machine(bootromB1, firmware);
+  return { machine, run: () => machine.runUntil(seconds * NS_PER_S) };
 }
 
-describe('M0 first light', () => {
-  it('prints the boot line and a banner every second on UART0', () => {
-    const { machine, lines, run } = boot(3.5);
+// M0 checked a text banner on UART0. Since M1, UART0 carries only binary TM/TC
+// (docs/icd-tmtc.md), so first light is now: the firmware boots and emits its BOOT event
+// and housekeeping. The 1 s timing check moved to REQ-LINK-004 (link-system.test.ts).
+describe('first light', () => {
+  it('M1: boots and emits BOOT event + HK on UART0', () => {
+    const g = new Ground(firmware);
     const t0 = performance.now();
-    run();
+    g.runTo(3.5 * NS_PER_S);
     const wallMs = performance.now() - t0;
 
-    const banners = lines.filter((l) => /^vleo-abep-sim fw \S+ \| uptime \d+ s$/.test(l.text));
-    expect(lines.some((l) => /^vleo-abep-sim fw \S+ boot$/.test(l.text))).toBe(true);
-    expect(banners.map((l) => l.text.replace(/.*uptime /, ''))).toEqual(['1 s', '2 s', '3 s']);
-
-    // Absolute-time scheduling: banner n is printed n seconds after the schedule started
-    // (shortly after boot). Allow 1 ms for boot time and printing.
-    const start = banners[0].atNs - NS_PER_S;
-    banners.forEach((b, i) => {
-      expect(Math.abs(b.atNs - start - (i + 1) * NS_PER_S)).toBeLessThan(1e6);
-    });
+    expect(g.badFrames).toEqual([]);
+    expect(g.tms[0].tm).toMatchObject({ kind: 'event', id: EVENT.BOOT });
+    expect(g.hks().length).toBe(4); // at boot, then 1 s, 2 s, 3 s
 
     console.info(
-      `[first-light] ${machine.executedCycles} cycles executed for ` +
-        `${(machine.nanos / NS_PER_S).toFixed(1)} s emulated in ${wallMs.toFixed(0)} ms wall ` +
-        `(${(machine.executedCycles / wallMs / 1e3).toFixed(1)} MHz while executing)`,
+      `[first-light] ${g.machine.executedCycles} cycles executed for ` +
+        `${(g.nanos / NS_PER_S).toFixed(1)} s emulated in ${wallMs.toFixed(0)} ms wall ` +
+        `(${(g.machine.executedCycles / wallMs / 1e3).toFixed(1)} MHz while executing)`,
     );
   });
 

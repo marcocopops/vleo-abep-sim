@@ -17,6 +17,7 @@ DOCKER_TTY := $(shell [ -t 0 ] && echo -it)
 
 FW_BUILD   := build/fw
 FW_VERSION  = $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+FW_BUILD_ID = $(shell h=$$(git rev-parse --short=8 HEAD 2>/dev/null) && echo 0x$$h || echo 0)
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
@@ -32,7 +33,7 @@ $(STAMP): docker/Dockerfile
 
 fw: $(STAMP)
 	$(DOCKER_RUN) $(IMAGE) bash -c '\
-	  cmake -S fw -B $(FW_BUILD) -G Ninja -DFW_VERSION=$(FW_VERSION) && \
+	  cmake -S fw -B $(FW_BUILD) -G Ninja -DFW_VERSION=$(FW_VERSION) -DFW_BUILD_ID=$(FW_BUILD_ID) && \
 	  ninja -C $(FW_BUILD) && \
 	  arm-none-eabi-size $(FW_BUILD)/vleo_fw.elf'
 	@mkdir -p $(WEB_FW_DIR)
