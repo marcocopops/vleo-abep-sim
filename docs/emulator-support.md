@@ -1,0 +1,116 @@
+# Emulator support (rp2040js)
+
+What [rp2040js](https://github.com/wokwi/rp2040js) actually emulates for this project, read from its
+source at **v1.4.3** (commit `a4068f7`, the version pinned in `web/package.json`) and checked by
+measurement where stated. File references are paths in the rp2040js repository.
+
+Status legend: **verified** = exercised by this project (test or browser run); **source** =
+read in the source, not yet exercised; **missing** = not emulated.
+
+## Peripherals
+
+| Feature | Status | Notes | Source |
+|---|---|---|---|
+| UART0 TX | **verified** | `onByte(value)` is called right away on each write to UARTDR: no baud-rate timing, and the TX FIFO always reads empty (TXFE set) | `src/peripherals/uart.ts` |
+| UART0/1 RX | source | `feedByte(value)` pushes into a 32-entry FIFO and raises the RX interrupt. **No error flags** (overrun, framing, parity, break) and no RX-timeout interrupt | `src/peripherals/uart.ts` |
+| UART DMA control | missing | UARTDMACR (offset 0x48) is not implemented. The SDK's `uart_init()` writes it (value 0x3), which logs `Unimplemented peripheral write to 0x48`. Harmless while we do not use UART DMA | `src/peripherals/uart.ts` |
+| I2C0/1 master | source | Device side is a callback/completion API: `onStart(repeated)`→`completeStart()`, `onConnect(addr, mode)`→`completeConnect(ack)`, `onWriteByte(v)`→`completeWrite(ack)`, `onReadByte(ack)`→`completeRead(value)`, `onStop()`→`completeStop()`. By default every address gets a NACK. An address NACK raises `ABRT_7B_ADDR_NOACK`, a data NACK raises `ABRT_TXDATA_NOACK`. Completions can be deferred. 16-entry FIFOs. No bus timing | `src/peripherals/i2c.ts` |
+| I2C slave mode | missing | Master only | `src/peripherals/i2c.ts` |
+| SPI0/1 master | source | `onTransmit(value)` → `completeTransmit(rx)`: full duplex, one frame at a time, 4–16 bit frames, `spiMode` getter, 8-entry FIFOs. **No chip select**: CS is a plain GPIO, so a device watches it with `gpio[n].addListener()` | `src/peripherals/spi.ts`, `src/gpio-pin.ts` |
+| Timer / alarms | **verified** | 64-bit µs timer and 4 alarms with IRQs, on the simulation clock. Our `sleep_until()` banner lands exactly 1.000 s apart in emulated time | `src/peripherals/timer.ts` |
+| Watchdog | source | Load/ctrl/reason/scratch, RP2040-E1 double tick. On expiry it **only calls `onWatchdogTrigger`**, and the default just logs. The host must implement the reset. `RP2040.reset()` also erases flash, so a watchdog reboot means reloading the image and keeping scratch/reason | `src/peripherals/watchdog.ts`, `src/rp2040.ts` |
+| ADC | source | `channelValues[]`, or override `onADCRead` → `completeADCRead(value, error)` | `src/peripherals/adc.ts` |
+| GPIO | source | Per-pin listeners (`addListener`) and `setInputValue()` | `src/gpio-pin.ts` |
+| Second core | missing | Single core only. No core 1 and no SIO inter-core FIFO, so `multicore_*` cannot work. FreeRTOS (M12) must be the single-core port | `src/rp2040.ts`, `src/sio.ts` |
+| ROSC, VREG_AND_CHIP_RESET, IO_QSPI | missing | Reads return `0xFFFFFFFF` with a warning | `src/rp2040.ts` (peripheral map) |
+| Flash writes (SSI) | missing | The rp2040js README says the filesystem is read-only because the SSI flash-write path is not implemented. This matters for the M9 parameter store | `README.md`, `src/peripherals/ssi.ts` |
+| GDB server | source | `GDBServer`/`GDBConnection` over any transport. The TCP server (`rp2040js/gdb-tcp-server`) is Node-only | `src/gdb/` |
+
+## Boot
+
+- **Loading:** `RP2040.loadBootrom()` calls `reset()`, and `reset()` fills flash with `0xFF`. The
+  firmware must therefore be written to `mcu.flash` **after** the boot ROM (`src/rp2040.ts`). We
+  load the raw `.bin` at flash offset 0 (`web/src/emu/machine.ts`).
+- **Entry point:** like the rp2040js demos (`demo/emulator-run.ts`), we set `core.PC = 0x10000000`
+  and start in boot2 in flash, skipping the ROM's flash-boot path.
+- **Cold boot does not work** (verified, 2026-11-28): starting from the ROM reset vector
+  (PC `0xEE`), the ROM parks in WFE at `0x32` after 26 instructions. Just before that it reads
+  VREG_AND_CHIP_RESET offset 0x8 (CHIP_RESET), which rp2040js does not implement, so the read
+  returns `0xFFFFFFFF`. That is the likely cause; it was not investigated further. Consequence:
+  the `PC = 0x10000000` start is required, and a watchdog reboot (M9) must use it too. The
+  shortcut lives in `web/` only.
+
+## ROM usage (specification for our own bootrom stub, blocking for M6)
+
+Firmware is built with `pico_set_{float,double,mem_ops,bit_ops}_implementation(vleo_fw compiler)`
+(`fw/CMakeLists.txt`). Two independent methods agree:
+
+**Static** (`arm-none-eabi-nm` / `objdump -d` of `build/fw/vleo_fw.elf`, SDK 2.3.1):
+- No `rom_func_lookup`, `rom_data_lookup` or `rom_table_lookup` symbol is linked. `memcpy`
+  is newlib's (in flash). Float/double are libgcc's. Integer division is
+  `__wrap___aeabi_uidiv` (SIO hardware divider, not ROM).
+- The only ROM reference is in crt0, `_reset_handler`: if the core is not core 0, it re-enters the
+  **ROM vector table at address 0** (`hold_non_core0_in_bootrom`), where core 1 waits for launch.
+  This path is unreachable in rp2040js (single core).
+
+**Dynamic** (`web/src/emu/rom-trace.ts`, test `uses the boot ROM as documented…` in
+`web/tests/first-light.test.ts`): from boot2 through 5 s of runtime, **zero calls into the ROM and
+zero data reads from the ROM** by code outside it. A positive-control test (a hand-assembled
+program that reads `0x14` and calls `rom_table_lookup`) shows that the tracer does detect both.
+
+**Therefore the stub must provide, for the current firmware:**
+
+| ROM address | Content | Why |
+|---|---|---|
+| `0x0000` | Initial SP = `0x20041F00` (same as the real ROM) | Read by rp2040js `core.reset()`. boot2 runs on this stack before crt0 sets its own |
+| `0x0004` | Reset vector | Read by `core.reset()`, unused on our `PC = 0x10000000` path. A real stub should point it at code that boots from flash, or at a WFE loop |
+| everything else | not used | — |
+
+Recommended extras, so the stub behaves sanely if the firmware grows: the header the real ROM has
+after the vectors (`pico-bootrom-rp2040` `bootrom/bootrom_rt0.S`): `'M','u'` magic, compatibility
+byte and version byte at `0x10`–`0x13`, and an empty function table and data table (pointers at `0x14`/`0x16`,
+each pointing at a 0 terminator) plus a `rom_table_lookup` at `0x18` that returns 0. With those, an
+unexpected `rom_func_lookup` returns NULL instead of jumping into garbage.
+
+**Known future ROM users:** `hardware_flash` (flash erase/program calls ROM functions `IF`, `EX`,
+`RE`, `RP`, `FC`, `CX`; SDK `src/rp2_common/hardware_flash/flash.c`, codes in
+`src/rp2_common/boot_bootrom_headers/include/boot/bootrom_constants.h:168-173`) and `pico_unique_id` (reads the flash ID
+through `hardware_flash`). Neither is linked today. If the M9 parameter store uses flash, the stub
+(and rp2040js's missing flash-write support) must be revisited. The ROM-usage test will fail first.
+
+## Running in a Web Worker and in Node
+
+- The library has no DOM or Node imports except `src/gdb/gdb-tcp-server.ts` (`net`), which is a
+  separate entry point. **Verified:** it runs in a module Web Worker (Chrome, Firefox) and in Node
+  24 (Vitest).
+- `dist/esm/utils/time.js` contains `eval('require')('perf_hooks')` as a fallback for runtimes
+  without `performance`. It is unreachable in browsers and Node ≥ 16. Vite warns about the direct
+  `eval`; `web/vite.config.ts` filters exactly that one warning (code `EVAL`, that file).
+  The dependency is not patched.
+- `SimulationClock` is not exported; we take it from `new Simulator().clock`.
+
+## Time and pacing
+
+- rp2040js uses a fixed cycle time in `Simulator.execute()` (125 MHz). Our `Machine.runUntil()` uses
+  `mcu.clkSys`, which is 125 MHz after SDK clock init.
+- While the core sleeps (WFI/WFE), nothing executes and the clock **jumps to the next alarm**.
+  rp2040js has **no wall-clock pacing**, so a sleeping firmware runs far faster than real time. Our
+  worker paces emulated time to wall-clock time (`web/src/emu/worker.ts`).
+  **Verified:** 1.00× real time in Chrome and Firefox.
+
+## Measured speed (2026-11-28, this dev machine, Linux x86-64)
+
+Raw interpreter throughput, measured with a tight hand-assembled Thumb loop (ALU + load/store +
+branch) running from SRAM (`web/src/emu/bench.ts`). It is reported as emulated MHz, where a real
+RP2040 runs at 125 MHz. Each figure is a single 2 s run, so treat it as an order of magnitude.
+
+| Runtime | Emulated MHz | % of real time at 125 MHz |
+|---|---|---|
+| Chrome 156 (headless), module worker | 99.6 | 80 % |
+| Node 24.22.3 (Vitest) | 65.1 – 67.5 | 52 – 54 % |
+| Firefox 158 (headless), module worker | 52.7 | 42 % |
+
+The M0 firmware itself is idle almost all the time: about 13 k cycles for 3.5 s of emulated time,
+so its worker load shows as ≈ 0 %. Real-time operation therefore only requires the firmware's
+**average CPU usage** to stay below these figures. That is ample for a 10 Hz control loop. If it
+ever becomes a limit, lowering `clk_sys` in firmware is a legitimate option.
