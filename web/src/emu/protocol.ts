@@ -9,6 +9,8 @@ export type MainToWorker =
   | { type: 'run' }
   | { type: 'pause' }
   | { type: 'reset' }
+  /** Bytes for the firmware on a UART RX line, fed at the line rate (ground -> satellite). */
+  | { type: 'uartFeed'; port: UartPort; bytes: Uint8Array }
   /** Run the raw interpreter benchmark (bench.ts) for about 2 s; pauses the emulator meanwhile. */
   | { type: 'bench' };
 

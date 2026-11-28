@@ -163,6 +163,9 @@ self.onmessage = (ev: MessageEvent<MainToWorker>) => {
       if (wasRunning) start();
       break;
     }
+    case 'uartFeed':
+      machine?.uartRx(ev.data.port, ev.data.bytes);
+      break;
     case 'reset': {
       const wasRunning = running;
       pause();

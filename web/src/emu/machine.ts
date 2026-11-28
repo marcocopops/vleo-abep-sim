@@ -10,12 +10,19 @@
 // - SimulationClock is not exported by the package; Simulator creates one (src/simulator.ts).
 // - While the core sleeps in WFI/WFE (core.waiting), nothing executes; time is advanced
 //   straight to the next clock alarm (same approach as Simulator.execute()).
+// - RPUART.feedByte() pushes into a 32-entry RX FIFO and silently drops the byte when it is
+//   full, with no baud-rate timing (src/peripherals/uart.ts, src/utils/fifo.ts). So bytes
+//   for the firmware are queued here and fed at the line rate (docs/icd-tmtc.md §2.1).
 
 import { Simulator, type Logger, type RP2040 } from 'rp2040js';
 import type { UartPort } from './protocol';
 
 /** Start of boot2 (first 256 bytes of flash), where the rp2040js demos start the CPU. */
 export const FLASH_BOOT2_ADDRESS = 0x10000000;
+
+/** Ground link line rate (docs/icd-tmtc.md §2): 115200 baud, 8N1 = 10 bits per byte. */
+export const LINK_BAUD = 115200;
+export const UART_BYTE_NS = (10 * 1e9) / LINK_BAUD;
 
 export type LogLevel = 'info' | 'warn' | 'error';
 
@@ -58,6 +65,13 @@ export class Machine {
    */
   beforeInstruction?: (pc: number) => void;
 
+  /** Bytes waiting to be received by the firmware, per UART. */
+  private readonly rxQueue: [number[], number[]] = [[], []];
+  /** Emulated time (ns) at which the next queued byte is complete on the RX line, per UART. */
+  private readonly rxNextNs: [number, number] = [0, 0];
+  /** Earliest pending RX delivery over both UARTs (Infinity when nothing is queued). */
+  private rxDueNs = Number.POSITIVE_INFINITY;
+
   constructor(bootrom: Uint32Array, firmware: Uint8Array, hooks: MachineHooks = {}) {
     if (firmware.length > this.mcu.flash.length) {
       throw new EmulatorError(`firmware (${firmware.length} B) larger than flash`);
@@ -76,6 +90,42 @@ export class Machine {
   }
 
   /**
+   * Send bytes to the firmware on a UART RX line, one every UART_BYTE_NS of emulated time,
+   * after any bytes already queued. Returns the emulated time (ns) at which the last byte
+   * will have been received.
+   */
+  uartRx(port: UartPort, bytes: Uint8Array): number {
+    if (bytes.length === 0) return this.rxNextNs[port];
+    const queue = this.rxQueue[port];
+    if (queue.length === 0) {
+      // Idle line: the first byte is complete one character time from now.
+      this.rxNextNs[port] = Math.max(this.rxNextNs[port], this.nanos) + UART_BYTE_NS;
+    }
+    queue.push(...bytes);
+    this.updateRxDue();
+    return this.rxNextNs[port] + (queue.length - 1) * UART_BYTE_NS;
+  }
+
+  private updateRxDue(): void {
+    const due = ([0, 1] as const).map((p) =>
+      this.rxQueue[p].length > 0 ? this.rxNextNs[p] : Number.POSITIVE_INFINITY,
+    );
+    this.rxDueNs = Math.min(due[0], due[1]);
+  }
+
+  /** Feed every queued byte whose time has come. */
+  private deliverRx(now: number): void {
+    for (const port of [0, 1] as const) {
+      const queue = this.rxQueue[port];
+      while (queue.length > 0 && this.rxNextNs[port] <= now) {
+        this.mcu.uart[port].feedByte(queue.shift() as number);
+        if (queue.length > 0) this.rxNextNs[port] += UART_BYTE_NS;
+      }
+    }
+    this.updateRxDue();
+  }
+
+  /**
    * Run until emulated time reaches `targetNanos`, or until `maxCycles` CPU cycles have been
    * executed (whichever comes first). Returns the number of cycles executed.
    */
@@ -88,12 +138,16 @@ export class Machine {
     let cycles = 0;
 
     while (clock.nanos < targetNanos && cycles < maxCycles) {
+      if (this.rxDueNs <= clock.nanos) {
+        this.deliverRx(clock.nanos); // raises the UART IRQ, which wakes a sleeping core
+      }
       if (core.waiting) {
-        // Sleeping: jump to the next alarm, but not past the target. nanosToNextAlarm is 0
-        // when no alarm is pending; then only an external event can wake the core.
+        // Sleeping: jump to the next alarm or RX byte, but not past the target.
+        // nanosToNextAlarm is 0 when no alarm is pending.
         const toAlarm = clock.nanosToNextAlarm;
+        const toRx = this.rxDueNs - clock.nanos;
         const remaining = targetNanos - clock.nanos;
-        clock.tick(toAlarm > 0 ? Math.min(toAlarm, remaining) : remaining);
+        clock.tick(Math.min(toAlarm > 0 ? toAlarm : remaining, toRx, remaining));
       } else {
         hook?.(core.PC);
         const c = core.executeInstruction();
