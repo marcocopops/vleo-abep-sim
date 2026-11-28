@@ -1,4 +1,5 @@
-// Diagnostic: record how firmware uses the boot ROM (0x00000000-0x00000FFF).
+// Diagnostic: record how firmware uses the boot ROM (16 KB at 0x00000000-0x00003FFF,
+// RP2040 datasheet §2.2.1 address map; rp2040js: RP2040.bootrom = Uint32Array(4096)).
 // Feeds the "ROM usage" section of docs/emulator-support.md, which is the specification
 // for the project's own minimal bootrom stub (blocking for M6).
 //
@@ -9,7 +10,7 @@
 
 import type { Machine } from './machine';
 
-export const ROM_SIZE = 0x1000;
+export const ROM_SIZE = 0x4000;
 
 export interface RomUsage {
   /** ROM addresses the CPU jumped to from code outside the ROM (calls into ROM). */
@@ -67,13 +68,21 @@ export class RomTracer {
     // Wrap the chip's memory read functions (the core reads through them,
     // src/cortex-m0-core.ts readUint32/16/8). Reads while executing inside the ROM are
     // instruction fetches or ROM-internal data and are not recorded.
+    // rp2040js implements readUint16/readUint8 of ROM addresses through readUint32
+    // (src/rp2040.ts), so only the outermost call of one CPU access is counted.
     const mcu = machine.mcu;
+    let depth = 0;
     for (const fn of ['readUint32', 'readUint16', 'readUint8'] as const) {
       const original = mcu[fn].bind(mcu);
       mcu[fn] = (address: number) => {
         const a = address >>> 0;
-        if (a < ROM_SIZE && this.pc >= ROM_SIZE) this.bump(this.dataReads, a & ~3);
-        return original(address);
+        if (depth === 0 && a < ROM_SIZE && this.pc >= ROM_SIZE) this.bump(this.dataReads, a & ~3);
+        depth++;
+        try {
+          return original(address);
+        } finally {
+          depth--;
+        }
       };
     }
   }

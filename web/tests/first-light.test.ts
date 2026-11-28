@@ -80,6 +80,34 @@ describe('M0 first light', () => {
   });
 });
 
+describe('ROM tracer (positive control)', () => {
+  it('detects a ROM data read and a call into the ROM', () => {
+    // Without firmware; a hand-assembled Thumb program in SRAM does what rom_func_lookup does:
+    //   0x20000000  movs r0, #0x14     0x2014  ; address of the func table pointer
+    //   0x20000002  ldrh r0, [r0, #0]  0x8800  ; r0 = func table (ROM data read at 0x14)
+    //   0x20000004  movs r1, r4        0x0021  ; r1 = code 'MS' (memset), preset in r4
+    //   0x20000006  blx  r3            0x4798  ; call rom_table_lookup, preset in r3
+    //   0x20000008  b    .             0xE7FE
+    const machine = new Machine(bootromB1, new Uint8Array(0));
+    const symbols = romSymbols(bootromB1);
+    const tracer = new RomTracer(machine, symbols);
+    const mcu = machine.mcu;
+    [0x2014, 0x8800, 0x0021, 0x4798, 0xe7fe].forEach((op, i) => mcu.writeUint16(0x20000000 + 2 * i, op));
+    // Read the lookup pointer from the image, not through the (traced) bus.
+    const lookup = new DataView(bootromB1.buffer).getUint16(0x18, true) & ~1;
+    mcu.core.registers[3] = lookup | 1;
+    mcu.core.registers[4] = 0x534d; // 'M' | 'S' << 8
+    mcu.core.PC = 0x20000000;
+    machine.runUntil(1e5); // 100 µs emulated: plenty for the lookup to return
+
+    const usage = tracer.usage();
+    expect(usage.dataReads).toEqual([
+      { address: 0x14, name: 'func table ptr / data table ptr', count: 1 },
+    ]);
+    expect(usage.entries).toEqual([{ address: lookup, name: 'rom_table_lookup', count: 1 }]);
+  });
+});
+
 describe('rp2040js interpreter speed (report only)', () => {
   it('runs the SRAM benchmark loop', () => {
     const r = benchmarkInterpreter(bootromB1, 2000);
