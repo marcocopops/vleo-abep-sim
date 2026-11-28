@@ -1,0 +1,67 @@
+# vleo-abep-sim: every target runs inside the pinned Docker image
+# (docker/Dockerfile), so the host only needs Docker and GNU Make.
+
+SHELL := /bin/bash
+
+# Image tag = hash of the Dockerfile, so editing it forces a rebuild.
+IMAGE_HASH := $(shell sha256sum docker/Dockerfile | cut -c1-12)
+IMAGE      := vleo-abep-sim-dev:$(IMAGE_HASH)
+STAMP      := build/.image-$(IMAGE_HASH)
+
+# Run as the host user so files created in the bind mount belong to you.
+# safe.directory: the repo is owned by the host uid, not by the container user.
+DOCKER_RUN := docker run --rm -u $(shell id -u):$(shell id -g) \
+              -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
+              -v $(CURDIR):/work -w /work
+DOCKER_TTY := $(shell [ -t 0 ] && echo -it)
+
+FW_BUILD   := build/fw
+FW_VERSION  = $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+WEB_FW_DIR := web/public/fw
+
+.PHONY: image fw fw-test web-deps web-dev web-build web-test check clean
+
+image: $(STAMP)
+
+$(STAMP): docker/Dockerfile
+	docker build -t $(IMAGE) docker/
+	@mkdir -p build && rm -f build/.image-* && touch $@
+
+## Firmware -----------------------------------------------------------------
+
+fw: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) bash -c '\
+	  cmake -S fw -B $(FW_BUILD) -G Ninja -DFW_VERSION=$(FW_VERSION) && \
+	  ninja -C $(FW_BUILD) && \
+	  arm-none-eabi-size $(FW_BUILD)/vleo_fw.elf'
+	@mkdir -p $(WEB_FW_DIR)
+	cp $(FW_BUILD)/vleo_fw.bin $(WEB_FW_DIR)/firmware.bin
+
+fw-test:
+	@echo "fw-test: no host unit tests yet (added at M1)"
+
+## Web ----------------------------------------------------------------------
+
+web/node_modules/.package-lock.json: web/package-lock.json | $(STAMP)
+	$(DOCKER_RUN) -w /work/web $(IMAGE) npm ci
+
+web-deps: $(STAMP) web/node_modules/.package-lock.json
+
+web-dev: web-deps
+	$(DOCKER_RUN) $(DOCKER_TTY) -p 5173:5173 -w /work/web $(IMAGE) npx vite --host 0.0.0.0 --port 5173 --strictPort
+
+web-build: web-deps
+	$(DOCKER_RUN) -w /work/web $(IMAGE) npm run build
+
+web-test: web-deps
+	$(DOCKER_RUN) -w /work/web $(IMAGE) npm test
+
+## Aggregate ----------------------------------------------------------------
+
+# web-test boots the real firmware, so it needs fw first.
+check: fw fw-test
+	$(MAKE) web-test
+	$(MAKE) web-build
+
+clean:
+	rm -rf build web/dist $(WEB_FW_DIR)
