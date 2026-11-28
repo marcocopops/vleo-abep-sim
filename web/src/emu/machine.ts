@@ -16,6 +16,7 @@
 
 import { Simulator, type Logger, type RP2040 } from 'rp2040js';
 import { I2cBus } from '../devices/i2c-bus';
+import { SpiBus } from '../devices/spi-bus';
 import type { UartPort } from './protocol';
 
 /** Start of boot2 (first 256 bytes of flash), where the rp2040js demos start the CPU. */
@@ -58,6 +59,8 @@ export class Machine {
   readonly mcu: RP2040 = this.sim.rp2040;
   /** I2C0 bus. Empty until devices are attached (board.ts): every address gets a NACK. */
   readonly i2c0 = new I2cBus(this.mcu.i2c[0], () => this.nanos);
+  /** SPI0 bus. Empty until devices are attached (board.ts): it always reads 0x00. */
+  readonly spi0 = new SpiBus(this.mcu.spi[0], () => this.nanos);
 
   /** Total CPU cycles actually executed (sleep time excluded). */
   executedCycles = 0;
