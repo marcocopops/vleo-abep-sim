@@ -21,12 +21,14 @@ set(FW_BUILD_ID "0" CACHE STRING "First 8 hex digits of the git commit, as a C i
 # app/, services/ and drivers/ are also built on the host by fw/tests/CMakeLists.txt.
 set(FW_SOURCES
     src/main.c
+    src/app/ctrl.c
     src/app/dens_mon.c
     src/app/events.c
     src/app/hk.c
     src/app/mode.c
     src/app/obsw.c
     src/app/params.c
+    src/app/ppu_mon.c
     src/app/tc_dispatch.c
     src/app/tm.c
     src/drivers/dens01.c

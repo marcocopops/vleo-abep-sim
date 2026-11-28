@@ -20,18 +20,35 @@ export const FAILURE_NAMES: Record<number, string> = {
   8: 'BAD_TYPE',
 };
 
-export const EVENT = { BOOT: 0x0001, MODE_CHANGED: 0x0002, LINK_ERRORS: 0x0003, LOG: 0x00f0, DENS_INIT_FAILED: 0x0100 } as const;
+export const EVENT = {
+  BOOT: 0x0001,
+  MODE_CHANGED: 0x0002,
+  LINK_ERRORS: 0x0003,
+  LOG: 0x00f0,
+  DENS_INIT_FAILED: 0x0100,
+  PPU_INIT_FAILED: 0x0101,
+  INSUFFICIENT_INTAKE: 0x0102,
+} as const;
 const EVENT_NAMES: Record<number, string> = {
   1: 'BOOT',
   2: 'MODE_CHANGED',
   3: 'LINK_ERRORS',
   0xf0: 'LOG',
   0x100: 'DENS_INIT_FAILED',
+  0x101: 'PPU_INIT_FAILED',
+  0x102: 'INSUFFICIENT_INTAKE',
 };
 
 /** DENS-01 status codes (docs/devices/dens01.md §5). */
 export const DENS_STATUS_NAMES = ['OK', 'NOT_READY', 'NACK', 'TIMEOUT', 'BAD_ID', 'FAULT', 'OUT_OF_RANGE'] as const;
 export const DENS_STATUS = { OK: 0, NOT_READY: 1, NACK: 2, TIMEOUT: 3, BAD_ID: 4, FAULT: 5, OUT_OF_RANGE: 6 } as const;
+
+/** PPU-01 status codes (docs/devices/ppu01.md §5). */
+export const PPU_STATUS_NAMES = ['OK', 'NOT_READ', 'BAD_CRC', 'BAD_ID', 'FAULT', 'CMD_REJECTED'] as const;
+export const PPU_STATUS = { OK: 0, NOT_READ: 1, BAD_CRC: 2, BAD_ID: 3, FAULT: 4, CMD_REJECTED: 5 } as const;
+/** PPU-01 fault codes (docs/devices/ppu01.md §2.4). */
+const PPU_FAULT_NAMES = ['none', 'overcurrent', 'overtemperature', 'input undervoltage'];
+
 const SEVERITY = ['', 'info', 'low', 'medium', 'high'];
 const MODE_CAUSES = ['TC', 'FDIR', 'boot'];
 
@@ -52,6 +69,14 @@ export interface Housekeeping {
   density: number | null;
   densStatus: number | null;
   densReadFailures: number | null;
+  // Added at M4 (ICD v0.5): null in a 20- or 28-byte report. Thrust is in µN.
+  ppuStatus: number | null;
+  /** PPU-01 STATUS bits from the last valid reply. */
+  ppuFlags: number | null;
+  ppuFaultCode: number | null;
+  thrustCmdUn: number | null;
+  thrustMeasUn: number | null;
+  ppuErrors: number | null;
 }
 
 export type Tm =
@@ -88,6 +113,7 @@ export function decodeTm(p: DecodedPacket): Tm {
     case SVC.HOUSEKEEPING:
       if (p.subtype === 25 && d.length >= 20 && d[0] === 1) {
         const m2 = d.length >= 28;
+        const m4 = d.length >= 40;
         return {
           kind: 'hk',
           sid: d[0],
@@ -102,6 +128,12 @@ export function decodeTm(p: DecodedPacket): Tm {
           density: m2 ? u32(d, 20) : null,
           densStatus: m2 ? d[24] : null,
           densReadFailures: m2 ? u16(d, 26) : null,
+          ppuStatus: m4 ? d[28] : null,
+          ppuFlags: m4 ? d[29] : null,
+          ppuFaultCode: m4 ? d[30] : null,
+          thrustCmdUn: m4 ? u16(d, 32) : null,
+          thrustMeasUn: m4 ? u16(d, 34) : null,
+          ppuErrors: m4 ? u16(d, 36) : null,
         };
       }
       break;
@@ -127,6 +159,8 @@ export function decodeTm(p: DecodedPacket): Tm {
 const modeName = (m: number): string => MODE_NAMES[m] ?? `mode ${m}`;
 const hex = (n: number, w = 4): string => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
 export const densStatusName = (s: number): string => DENS_STATUS_NAMES[s] ?? `status ${s}`;
+export const ppuStatusName = (s: number): string => PPU_STATUS_NAMES[s] ?? `status ${s}`;
+export const ppuFaultName = (c: number): string => PPU_FAULT_NAMES[c] ?? `fault ${c}`;
 const ascii = (b: Uint8Array): string => String.fromCharCode(...b.filter((c) => c !== 0));
 
 export function describeEvent(id: number, aux: Uint8Array): string {
@@ -140,6 +174,10 @@ export function describeEvent(id: number, aux: Uint8Array): string {
       return `${name} ${u16(aux, 0)} discarded frame(s), ${u16(aux, 2)} CRC error(s)`;
     case EVENT.DENS_INIT_FAILED:
       return `${name} ${densStatusName(aux[0])}, expected ID ${hex(aux[1], 2)}, received ${hex(aux[2], 2)}`;
+    case EVENT.PPU_INIT_FAILED:
+      return `${name} ${ppuStatusName(aux[0])}, expected ID ${hex(aux[1], 2)}, received ${hex(aux[2], 2)}`;
+    case EVENT.INSUFFICIENT_INTAKE:
+      return `${name} density ${u32(aux, 0)} pg/m³, minimum ${u32(aux, 4)}`;
     case EVENT.LOG:
       return `${name} "${ascii(aux)}"`;
     default:

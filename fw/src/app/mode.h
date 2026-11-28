@@ -1,4 +1,5 @@
-/* Mode manager (ICD §8.3, §9; REQ-MOD-001, REQ-MOD-002, REQ-MOD-004, REQ-SENS-002). */
+/* Mode manager (ICD §8.3, §9; REQ-MOD-001, REQ-MOD-002, REQ-MOD-004, REQ-SENS-002,
+ * REQ-PPU-002). */
 #ifndef APP_MODE_H
 #define APP_MODE_H
 
@@ -20,7 +21,7 @@ obsw_mode_t mode_get(void);
 void mode_boot_complete(void);
 
 /*
- * While inhibited, SAFE -> NOMINAL is NOT_ALLOWED (REQ-SENS-002). Cleared by
+ * While inhibited, SAFE -> NOMINAL is NOT_ALLOWED (REQ-SENS-002, REQ-PPU-002). Cleared by
  * mode_init().
  */
 void mode_inhibit_nominal(bool inhibit);

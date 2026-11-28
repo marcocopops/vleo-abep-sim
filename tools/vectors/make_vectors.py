@@ -160,6 +160,10 @@ def packet_vectors():
         b"".join(x.to_bytes(2, "big") for x in (3, 1, 2, 1, 4, 0))
     # M2 (ICD v0.4): density 200000 pg/m3, status 6 (OUT_OF_RANGE), reserved, 258 failed reads.
     hk_sid1_m2 = hk_sid1 + (200000).to_bytes(4, "big") + bytes([6, 0]) + (258).to_bytes(2, "big")
+    # M4 (ICD v0.5): status 4 (FAULT), flags FAULT | TIMED_OUT, fault code 2, command 6000 uN,
+    # measured 2669 uN, 300 errors, with reserved fields at 0.
+    hk_sid1_m4 = hk_sid1_m2 + bytes([4, 0x84, 2, 0]) + \
+        b"".join(x.to_bytes(2, "big") for x in (6000, 2669, 300, 0))
     v = [
         ("pkt-tc-ping", "ICD §10", dict(ptype="TC", apid=APID_OBSW, seq=0, service=17, subtype=1, data=b"")),
         ("pkt-tm-accept-ping", "ICD §10", dict(ptype="TM", apid=APID_OBSW, seq=0, service=1, subtype=1,
@@ -178,6 +182,8 @@ def packet_vectors():
                                                    data=hk_sid1, time_ms=42000)),
         ("pkt-tm-hk-sid1-m2", "ICD §7.2 layout, M2 fields", dict(
             ptype="TM", apid=APID_OBSW, seq=4, service=3, subtype=25, data=hk_sid1_m2, time_ms=42000)),
+        ("pkt-tm-hk-sid1-m4", "ICD §7.2 layout, M4 fields", dict(
+            ptype="TM", apid=APID_OBSW, seq=5, service=3, subtype=25, data=hk_sid1_m4, time_ms=42000)),
         ("pkt-tm-event-boot", "ICD §7.3", dict(ptype="TM", apid=APID_OBSW, seq=0, service=5, subtype=1,
                                                data=bytes.fromhex("000100") + b"v0.1-test".ljust(16, b"\x00"),
                                                time_ms=0)),

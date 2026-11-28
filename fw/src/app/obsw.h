@@ -17,7 +17,7 @@ typedef struct {
 } obsw_config_t;
 
 /*
- * Initialise, emit BOOT, check DENS-01, enter SAFE and send the first
+ * Initialise, emit BOOT, check DENS-01 and PPU-01, enter SAFE and send the first
  * housekeeping report. The HAL must be initialised first.
  */
 void obsw_init(const obsw_config_t *cfg, uint32_t now_ms);
@@ -25,7 +25,10 @@ void obsw_init(const obsw_config_t *cfg, uint32_t now_ms);
 /* Feed one byte received on the ground link. */
 void obsw_rx_byte(uint8_t byte, uint32_t now_ms);
 
-/* Scheduler tick, every OBSW_TICK_MS: read the sensor, then send HK if due. */
+/*
+ * Scheduler tick, every OBSW_TICK_MS: read the sensor, compute and send the thrust
+ * command, then send HK if due.
+ */
 void obsw_tick(uint32_t now_ms);
 
 #endif

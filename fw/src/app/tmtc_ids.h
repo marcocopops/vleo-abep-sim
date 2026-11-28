@@ -44,6 +44,8 @@
 #define EVT_LINK_ERRORS       0x0003u
 #define EVT_LOG               0x00F0u
 #define EVT_DENS_INIT_FAILED  0x0100u
+#define EVT_PPU_INIT_FAILED   0x0101u
+#define EVT_INSUFFICIENT_INTAKE 0x0102u
 
 /* MODE_CHANGED causes. */
 #define MODE_CAUSE_TC         0u

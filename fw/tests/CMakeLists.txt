@@ -28,12 +28,14 @@ target_compile_options(unity PRIVATE ${SANITIZE})
 
 # Code under test: the same sources as the firmware build, minus hal/ and main.c.
 add_library(fw_core STATIC
+    ${FW_SRC}/app/ctrl.c
     ${FW_SRC}/app/dens_mon.c
     ${FW_SRC}/app/events.c
     ${FW_SRC}/app/hk.c
     ${FW_SRC}/app/mode.c
     ${FW_SRC}/app/obsw.c
     ${FW_SRC}/app/params.c
+    ${FW_SRC}/app/ppu_mon.c
     ${FW_SRC}/app/tc_dispatch.c
     ${FW_SRC}/app/tm.c
     ${FW_SRC}/drivers/dens01.c
@@ -92,6 +94,8 @@ fw_unit_test(test_ringbuf)
 fw_unit_test(test_dens01)
 fw_unit_test(test_dens_mon)
 fw_unit_test(test_ppu01)
+fw_unit_test(test_ctrl)
+fw_unit_test(test_ppu_mon)
 fw_unit_test(test_tm_tx)
 fw_unit_test(test_hk)
 fw_unit_test(test_mode)
