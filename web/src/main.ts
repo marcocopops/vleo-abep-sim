@@ -3,11 +3,13 @@ import type { MainToWorker, WorkerToMain } from './emu/protocol';
 import { GroundLink } from './link/ground';
 import { cobsEncode } from './link/cobs';
 import { APID_OBSW, encodePacket } from './link/packet';
-import { describeTm, MODE, PARAM, tcGetParams, tcPing, tcSetMode, type TcBody } from './link/tmtc';
+import { DENS_STATUS, describeTm, MODE, PARAM, tcGetParams, tcPing, tcSetMode, type TcBody } from './link/tmtc';
 import { TIME_WARP } from './physics/config';
-import { OrbitModel } from './physics/model';
+import { OrbitModel, PG_PER_KG } from './physics/model';
 import { SimClock } from './physics/sim-clock';
+import { Charts } from './ui/charts';
 import { ConsolePanel } from './ui/console';
+import { History } from './ui/history';
 import { HkPanel } from './ui/hk-panel';
 import { OrbitView } from './ui/orbit-view';
 import { PhysicsPanel } from './ui/physics-panel';
@@ -21,6 +23,7 @@ function $(id: string): HTMLElement {
 const consolePanel = new ConsolePanel($('link-console'));
 const hkPanel = new HkPanel($('hk'));
 const orbitView = new OrbitView($('orbit') as HTMLCanvasElement);
+const charts = new Charts($('chart-altitude'), $('chart-density'), $('chart-forces'));
 const physicsPanel = new PhysicsPanel($('physics'));
 const statsEl = $('stats');
 const runBtn = $('run') as HTMLButtonElement;
@@ -31,10 +34,20 @@ const rawBox = $('raw') as HTMLInputElement;
 const worker = new Worker(new URL('./emu/worker.ts', import.meta.url), { type: 'module' });
 const send = (msg: MainToWorker, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
 
+// The physics belongs to the outside world, so a firmware reset does not change it.
+const model = new OrbitModel();
+const simClock = new SimClock();
+const history = new History();
+history.restart(model);
+
 const ground = new GroundLink({
   onTm(packet, tm, frame) {
     if (tm.kind === 'hk') {
       hkPanel.update(tm, packet.seqCount);
+      // Only a valid reading: otherwise, housekeeping repeats the last valid value.
+      if (tm.densStatus === DENS_STATUS.OK && tm.density !== null) {
+        history.addMeasurement(tm.density / PG_PER_KG);
+      }
       return; // 1 Hz: shown in the panel, not in the console
     }
     const kind = tm.kind === 'reject' ? 'error' : tm.kind === 'event' ? 'event' : 'tm';
@@ -60,10 +73,6 @@ function sendCorrupted(): void {
   send({ type: 'uartFeed', port: 0, bytes: frame }, [frame.buffer]);
 }
 
-// The physics belongs to the outside world, so a firmware reset does not change it.
-const model = new OrbitModel();
-const simClock = new SimClock();
-
 let running = false;
 
 worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
@@ -81,7 +90,10 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
       break;
     case 'time': {
       const steps = simClock.stepsDue(msg.boot, msg.emuNs);
-      for (let i = 0; i < steps; i++) model.step();
+      for (let i = 0; i < steps && !model.reentered; i++) {
+        model.step();
+        history.onStep(model);
+      }
       if (steps > 0) sendEnv();
       break;
     }
@@ -136,12 +148,14 @@ function sendEnv(): void {
 
 $('restart-orbit').onclick = () => {
   model.restart();
+  history.restart(model);
   sendEnv();
 };
 
 /** Redraw what follows the physics. The physics itself advances on the 'time' messages. */
 function render(): void {
   orbitView.draw(model);
+  charts.update(history);
   physicsPanel.update(model);
   requestAnimationFrame(render);
 }

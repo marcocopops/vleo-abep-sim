@@ -22,6 +22,11 @@ const DRAWN = [
   { what: 'Earth', canvas: '#orbit', rgb: [0x2b, 0x6c, 0xb0] },
   { what: 'satellite', canvas: '#orbit', rgb: [0xe6, 0xed, 0xf3] },
   { what: 'current orbit', canvas: '#orbit', rgb: [0x33, 0x8c, 0xed] },
+  { what: 'altitude line', canvas: '#chart-altitude canvas', rgb: [0x33, 0x8c, 0xed] },
+  { what: 'model density line', canvas: '#chart-density canvas', rgb: [0x33, 0x8c, 0xed] },
+  { what: 'firmware density points', canvas: '#chart-density canvas', rgb: [0xe7, 0x66, 0x24] },
+  { what: 'drag line', canvas: '#chart-forces canvas', rgb: [0x00, 0xa8, 0x88] },
+  { what: 'thrust line', canvas: '#chart-forces canvas', rgb: [0x98, 0x87, 0xef] },
 ];
 const MIN_PIXELS = 20;
 const pixelsJs = ({ canvas, rgb }) => `(() => {

@@ -16,9 +16,32 @@
     </header>
     <div class="toolbar">
       <button id="run" type="button">Run</button>
-      <button id="reset" type="button">Reset</button>
+      <button id="reset" type="button" title="Reset the firmware. The satellite stays where it is">Reset firmware</button>
       <button id="bench" type="button" title="Measure raw emulator speed">Benchmark</button>
       <span id="stats">starting…</span>
+    </div>
+    <div class="sim-view">
+      <section class="panel">
+        <h2>Orbit</h2>
+        <canvas id="orbit" role="img" aria-label="Animation of the satellite in orbit. Its values are in the Physics panel."></canvas>
+        <p class="caption">
+          <strong>Toy model · altitude not to scale.</strong>
+          <span class="key"><i class="line orbit"></i>current orbit</span>
+          <span class="key"><i class="line start"></i>start orbit (200 km)</span>
+          <span class="key"><i class="line limit"></i>re-entry limit (120 km)</span>
+        </p>
+      </section>
+      <section class="panel">
+        <h2>History · time in simulated minutes</h2>
+        <div class="charts">
+          <h3>Altitude (km)</h3>
+          <div id="chart-altitude"></div>
+          <h3>Density (10⁻¹⁰ kg/m³)</h3>
+          <div id="chart-density"></div>
+          <h3>Drag and thrust (mN)</h3>
+          <div id="chart-forces"></div>
+        </div>
+      </section>
     </div>
     <main class="layout">
       <section class="panel console-panel">
@@ -40,11 +63,11 @@
           </div>
         </section>
         <section class="panel">
-          <h2>Environment</h2>
-          <div class="env">
-            <label for="density">Air density at the intake: <output id="density-value" for="density"></output> kg/m³</label>
-            <input id="density" type="range" min="2.5" max="7.2" step="0.01" autocomplete="off" />
-            <p>Manual input until the M3 physics. Logarithmic scale; both ends are outside the sensor's valid range.</p>
+          <h2>Physics (toy model)</h2>
+          <div id="physics"></div>
+          <div class="physics-actions">
+            <button id="restart-orbit" type="button" title="Put the satellite back at its starting point. The firmware keeps running">Restart orbit</button>
+            <p>Simplified and not to scale. No thruster until M4, so the satellite falls.</p>
           </div>
         </section>
         <section class="panel">

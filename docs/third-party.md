@@ -8,6 +8,7 @@ Every dependency is pinned and never modified in place (CLAUDE.md §1). Versions
 | Component | Version | License | Notes |
 |---|---|---|---|
 | [rp2040js](https://github.com/wokwi/rp2040js) | 1.4.3 (commit `a4068f7b65aafd313a9bf41c1256252f7a0df0c6`) | MIT, © 2021–2023 Uri Shaked | npm package, bundled into the worker |
+| [uPlot](https://github.com/leeoniya/uPlot) | 1.6.32 | MIT, © 2022 Leon Sorokin (`LICENSE` in the npm package) | Charts (M3). npm package with no runtime dependencies. Its JavaScript and CSS are bundled into the page. Its MIT notice must be included in the M6 notices |
 | RP2040 boot ROM image `bootromB1` | B1 (ROM version byte 2) | **See caveat below** | **TEMPORARY.** Vendored as `web/src/emu/bootrom.ts`, copied unchanged from rp2040js v1.4.3 `demo/bootrom.ts`, which is *not* part of the npm package. Image SHA-256 (16 384 bytes, little-endian words): `90b31e108faedfa6bbcfcc33ba05dac61e645108cfbbdc385f8dafc71fde44ae` |
 | Project firmware (`firmware.bin`) | — | project license | Links code from the Pico SDK (BSD-3-Clause), newlib and libgcc (see below) |
 

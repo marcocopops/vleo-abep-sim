@@ -9,7 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "rp2040js": "1.4.3"
+    "rp2040js": "1.4.3",
+    "uplot": "1.6.32"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
