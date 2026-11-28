@@ -1,0 +1,190 @@
+// Ground segment view of the services (docs/icd-tmtc.md §5-§9): typed TM decoders,
+// TC builders and one-line descriptions for the console.
+// Numbers mirror fw/src/app/tmtc_ids.h.
+
+import { encodeFrame, SEQ_COUNT_MASK, APID_OBSW, type DecodedPacket } from './packet';
+
+export const SVC = { VERIFICATION: 1, HOUSEKEEPING: 3, EVENT: 5, TEST: 17, PARAM: 20, MODE: 128 } as const;
+
+export const MODE_NAMES = ['BOOT', 'SAFE', 'NOMINAL', 'LOW_POWER'] as const;
+export type ModeName = (typeof MODE_NAMES)[number];
+export const MODE = { BOOT: 0, SAFE: 1, NOMINAL: 2, LOW_POWER: 3 } as const;
+
+export const FAILURE_NAMES: Record<number, string> = {
+  2: 'BAD_SERVICE',
+  3: 'BAD_SUBTYPE',
+  4: 'BAD_LENGTH',
+  5: 'BAD_PARAM_ID',
+  6: 'BAD_VALUE',
+  7: 'NOT_ALLOWED',
+  8: 'BAD_TYPE',
+};
+
+export const EVENT = { BOOT: 0x0001, MODE_CHANGED: 0x0002, LINK_ERRORS: 0x0003, LOG: 0x00f0 } as const;
+const EVENT_NAMES: Record<number, string> = { 1: 'BOOT', 2: 'MODE_CHANGED', 3: 'LINK_ERRORS', 0xf0: 'LOG' };
+const SEVERITY = ['', 'info', 'low', 'medium', 'high'];
+const MODE_CAUSES = ['TC', 'FDIR', 'boot'];
+
+export const PARAM = { HK_PERIOD_MS: 0x0001, FW_BUILD_ID: 0x0002 } as const;
+
+export interface Housekeeping {
+  sid: number;
+  mode: number;
+  uptimeS: number;
+  tcAccepted: number;
+  tcRejected: number;
+  tcDiscarded: number;
+  linkCrcErrors: number;
+  eventsSent: number;
+  eventsDropped: number;
+}
+
+export type Tm =
+  | { kind: 'accept'; tcPacketId: number; tcSeqCount: number }
+  | { kind: 'reject'; tcPacketId: number; tcSeqCount: number; code: number; failData: number }
+  | ({ kind: 'hk' } & Housekeeping)
+  | { kind: 'event'; severity: number; id: number; aux: Uint8Array }
+  | { kind: 'alive' }
+  | { kind: 'params'; entries: { id: number; value: number }[] }
+  | { kind: 'unknown' };
+
+const u16 = (b: Uint8Array, at: number): number => (b[at] << 8) | b[at + 1];
+const u32 = (b: Uint8Array, at: number): number =>
+  ((b[at] << 24) >>> 0) + (b[at + 1] << 16) + (b[at + 2] << 8) + b[at + 3];
+
+/** Interpret a decoded TM. Trailing bytes a decoder does not know are ignored (ICD §7.1). */
+export function decodeTm(p: DecodedPacket): Tm {
+  const d = p.data;
+  switch (p.service) {
+    case SVC.VERIFICATION:
+      if (p.subtype === 1 && d.length >= 4) {
+        return { kind: 'accept', tcPacketId: u16(d, 0), tcSeqCount: u16(d, 2) & SEQ_COUNT_MASK };
+      }
+      if (p.subtype === 2 && d.length >= 8) {
+        return {
+          kind: 'reject',
+          tcPacketId: u16(d, 0),
+          tcSeqCount: u16(d, 2) & SEQ_COUNT_MASK,
+          code: u16(d, 4),
+          failData: u16(d, 6),
+        };
+      }
+      break;
+    case SVC.HOUSEKEEPING:
+      if (p.subtype === 25 && d.length >= 20 && d[0] === 1) {
+        return {
+          kind: 'hk',
+          sid: d[0],
+          mode: d[1],
+          uptimeS: u32(d, 4),
+          tcAccepted: u16(d, 8),
+          tcRejected: u16(d, 10),
+          tcDiscarded: u16(d, 12),
+          linkCrcErrors: u16(d, 14),
+          eventsSent: u16(d, 16),
+          eventsDropped: u16(d, 18),
+        };
+      }
+      break;
+    case SVC.EVENT:
+      if (p.subtype >= 1 && p.subtype <= 4 && d.length >= 2) {
+        return { kind: 'event', severity: p.subtype, id: u16(d, 0), aux: d.slice(2) };
+      }
+      break;
+    case SVC.TEST:
+      if (p.subtype === 2) return { kind: 'alive' };
+      break;
+    case SVC.PARAM:
+      if (p.subtype === 2 && d.length >= 1 && d.length >= 1 + d[0] * 6) {
+        const entries = [];
+        for (let i = 0; i < d[0]; i++) entries.push({ id: u16(d, 1 + i * 6), value: u32(d, 3 + i * 6) });
+        return { kind: 'params', entries };
+      }
+      break;
+  }
+  return { kind: 'unknown' };
+}
+
+const modeName = (m: number): string => MODE_NAMES[m] ?? `mode ${m}`;
+const hex = (n: number, w = 4): string => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
+const ascii = (b: Uint8Array): string => String.fromCharCode(...b.filter((c) => c !== 0));
+
+export function describeEvent(id: number, aux: Uint8Array): string {
+  const name = EVENT_NAMES[id] ?? `event ${hex(id)}`;
+  switch (id) {
+    case EVENT.BOOT:
+      return `${name} reset cause ${aux[0] ?? '?'}, fw ${ascii(aux.slice(1))}`;
+    case EVENT.MODE_CHANGED:
+      return `${name} ${modeName(aux[0])} → ${modeName(aux[1])} (${MODE_CAUSES[aux[2]] ?? aux[2]})`;
+    case EVENT.LINK_ERRORS:
+      return `${name} ${u16(aux, 0)} discarded frame(s), ${u16(aux, 2)} CRC error(s)`;
+    case EVENT.LOG:
+      return `${name} "${ascii(aux)}"`;
+    default:
+      return name;
+  }
+}
+
+/** One console line, e.g. "TM(17,2) seq 5 t=1.500 s  alive". */
+export function describeTm(p: DecodedPacket): string {
+  const head = `TM(${p.service},${p.subtype}) seq ${p.seqCount} t=${(p.timeMs / 1000).toFixed(3)} s`;
+  const tm = decodeTm(p);
+  switch (tm.kind) {
+    case 'accept':
+      return `${head}  accepted TC seq ${tm.tcSeqCount}`;
+    case 'reject':
+      return `${head}  REJECTED TC seq ${tm.tcSeqCount}: ${FAILURE_NAMES[tm.code] ?? tm.code} (${tm.failData})`;
+    case 'hk':
+      return (
+        `${head}  HK ${modeName(tm.mode)} up ${tm.uptimeS} s, TC ok ${tm.tcAccepted} ` +
+        `rej ${tm.tcRejected} disc ${tm.tcDiscarded}`
+      );
+    case 'event':
+      return `${head}  [${SEVERITY[tm.severity]}] ${describeEvent(tm.id, tm.aux)}`;
+    case 'alive':
+      return `${head}  alive`;
+    case 'params':
+      return `${head}  params ${tm.entries.map((e) => `${hex(e.id)}=${e.value}`).join(', ')}`;
+    default:
+      return `${head}  (unknown)`;
+  }
+}
+
+export interface TcBody {
+  service: number;
+  subtype: number;
+  data: Uint8Array;
+}
+
+export const tcPing = (): TcBody => ({ service: SVC.TEST, subtype: 1, data: new Uint8Array() });
+export const tcSetMode = (mode: number): TcBody => ({ service: SVC.MODE, subtype: 1, data: Uint8Array.of(mode) });
+
+export function tcGetParams(ids: number[]): TcBody {
+  const data = new Uint8Array(1 + ids.length * 2);
+  data[0] = ids.length;
+  ids.forEach((id, i) => new DataView(data.buffer).setUint16(1 + i * 2, id));
+  return { service: SVC.PARAM, subtype: 1, data };
+}
+
+export function tcSetParams(entries: { id: number; value: number }[]): TcBody {
+  const data = new Uint8Array(1 + entries.length * 6);
+  const v = new DataView(data.buffer);
+  data[0] = entries.length;
+  entries.forEach((e, i) => {
+    v.setUint16(1 + i * 6, e.id);
+    v.setUint32(3 + i * 6, e.value >>> 0);
+  });
+  return { service: SVC.PARAM, subtype: 3, data };
+}
+
+/** Numbers TCs (ICD §4.5) and frames them for APID 0x010. */
+export class TcSender {
+  private seq = 0;
+
+  /** Returns the sequence count used and the frame to send. */
+  frame(body: TcBody): { seqCount: number; frame: Uint8Array } {
+    const seqCount = this.seq;
+    this.seq = (this.seq + 1) & SEQ_COUNT_MASK;
+    return { seqCount, frame: encodeFrame({ type: 'TC', apid: APID_OBSW, seqCount, timeMs: 0, ...body }) };
+  }
+}

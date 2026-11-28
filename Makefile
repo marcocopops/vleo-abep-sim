@@ -20,7 +20,7 @@ FW_VERSION  = $(shell git describe --always --dirty 2>/dev/null || echo unknown)
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test web-deps web-dev web-build web-test browser-check coldboot-experiment check clean
+.PHONY: image fw fw-test vectors vectors-check web-deps web-dev web-build web-test browser-check coldboot-experiment check clean
 
 image: $(STAMP)
 
@@ -44,6 +44,19 @@ fw-test: $(STAMP)
 	  cmake -S fw/tests -B $(FW_TEST_BUILD) -G Ninja && \
 	  ninja -C $(FW_TEST_BUILD) && \
 	  ctest --test-dir $(FW_TEST_BUILD) --output-on-failure'
+
+## Golden vectors (docs/icd-tmtc.md §12) ----------------------------------
+
+# Regenerate shared/vectors/*.json from the independent reference script.
+vectors: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) python3 tools/vectors/make_vectors.py
+
+# The committed vectors match the generator, and both the C and the TS suites
+# checked every one of them (GV-3). Needs fw-test and web-test to have run.
+vectors-check: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) bash -c '\
+	  python3 tools/vectors/make_vectors.py --check && \
+	  python3 tools/vectors/check_coverage.py'
 
 ## Web ----------------------------------------------------------------------
 
@@ -78,6 +91,7 @@ coldboot-experiment: fw web-deps
 # web-test boots the real firmware, so it needs fw first.
 check: fw fw-test
 	$(MAKE) web-test
+	$(MAKE) vectors-check
 	$(MAKE) web-build
 
 clean:
