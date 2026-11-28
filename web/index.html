@@ -8,7 +8,11 @@
   <body>
     <header>
       <h1>vleo-abep-sim</h1>
-      <p>Real RP2040 firmware (Pico SDK) running in the rp2040js emulator, in a Web Worker.</p>
+      <p>
+        Real RP2040 firmware (Pico SDK) running in the rp2040js emulator, in a Web Worker.
+        The ground link below is the firmware's real UART0 protocol (COBS-framed packets with a CRC,
+        inspired by CCSDS/PUS, not compliant with them).
+      </p>
     </header>
     <div class="toolbar">
       <button id="run" type="button">Run</button>
@@ -16,10 +20,31 @@
       <button id="bench" type="button" title="Measure raw emulator speed">Benchmark</button>
       <span id="stats">starting…</span>
     </div>
-    <section class="panel">
-      <h2>UART0 · 115200 8N1</h2>
-      <pre id="uart0" aria-live="polite"></pre>
-    </section>
+    <main class="layout">
+      <section class="panel console-panel">
+        <h2>
+          Ground link · UART0 · 115200 8N1
+          <label class="raw-toggle"><input id="raw" type="checkbox" /> raw frames</label>
+        </h2>
+        <div id="link-console" aria-live="polite"></div>
+      </section>
+      <aside class="side">
+        <section class="panel">
+          <h2>Telecommands</h2>
+          <div class="tc-buttons">
+            <button id="tc-ping" type="button" title="TC(17,1) are-you-alive">Ping</button>
+            <button id="tc-safe" type="button" title="TC(128,1) set mode SAFE">Mode SAFE</button>
+            <button id="tc-nominal" type="button" title="TC(128,1) set mode NOMINAL">Mode NOMINAL</button>
+            <button id="tc-params" type="button" title="TC(20,1) get parameters">Get params</button>
+            <button id="tc-corrupt" type="button" title="A ping with a wrong CRC">Corrupted frame</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Housekeeping · TM(3,25) SID 1</h2>
+          <div id="hk"></div>
+        </section>
+      </aside>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

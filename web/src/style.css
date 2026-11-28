@@ -72,12 +72,106 @@ button:hover {
   letter-spacing: 0.04em;
 }
 
-#uart0 {
-  margin: 0;
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+@media (max-width: 48rem) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.panel h2 .raw-toggle {
+  float: right;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+#link-console {
   padding: 0.5rem 0.75rem;
-  height: 24rem;
+  height: 28rem;
   overflow-y: auto;
-  font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--accent);
+  font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#link-console .tm {
+  color: var(--accent);
+}
+
+#link-console .tc {
+  color: #79c0ff;
+}
+
+#link-console .tc::before {
+  content: '→ ';
+}
+
+#link-console .event {
+  color: #d2a8ff;
+}
+
+#link-console .error {
+  color: #ff7b72;
+}
+
+#link-console .notice {
+  color: var(--muted);
+}
+
+#link-console .raw {
+  display: none;
+  color: var(--muted);
+  padding-left: 1.5rem;
+}
+
+#link-console.show-raw .raw {
+  display: block;
+}
+
+.tc-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+}
+
+#hk dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+#hk dt {
+  color: var(--muted);
+}
+
+#hk dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#hk-mode[data-mode='SAFE'] {
+  color: #e3b341;
+}
+
+#hk-mode[data-mode='NOMINAL'] {
+  color: var(--accent);
 }
