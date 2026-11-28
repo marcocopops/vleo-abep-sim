@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { benchmarkInterpreter } from '../src/emu/bench';
+import { Board, DEFAULT_ENV } from '../src/emu/board';
 import { bootromB1 } from '../src/emu/bootrom';
 import { Machine } from '../src/emu/machine';
 import { RomTracer, romSymbols } from '../src/emu/rom-trace';
@@ -24,9 +25,10 @@ beforeAll(() => {
   }
 });
 
-/** Boot the firmware; UART output is not needed by the ROM checks below. */
+/** Boot the firmware with the devices attached; UART output is not needed by the ROM checks below. */
 function boot(seconds: number) {
   const machine = new Machine(bootromB1, firmware);
+  new Board(machine, { ...DEFAULT_ENV });
   return { machine, run: () => machine.runUntil(seconds * NS_PER_S) };
 }
 

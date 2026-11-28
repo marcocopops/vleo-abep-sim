@@ -11,6 +11,8 @@ export type MainToWorker =
   | { type: 'reset' }
   /** Bytes for the firmware on a UART RX line, fed at the line rate (ground -> satellite). */
   | { type: 'uartFeed'; port: UartPort; bytes: Uint8Array }
+  /** Physical inputs of the virtual devices (board.ts). Kept across a reset. */
+  | { type: 'env'; densityPgM3: number }
   /** Run the raw interpreter benchmark (bench.ts) for about 2 s; pauses the emulator meanwhile. */
   | { type: 'bench' };
 

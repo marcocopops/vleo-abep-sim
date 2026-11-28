@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Board, DEFAULT_ENV, type BoardEnv } from '../../src/emu/board';
 import { bootromB1 } from '../../src/emu/bootrom';
 import { Machine } from '../../src/emu/machine';
 import { Deframer } from '../../src/link/deframer';
@@ -31,6 +32,10 @@ export interface ReceivedTm {
 
 export class Ground {
   readonly machine: Machine;
+  /** Device inputs; change them while the firmware runs. */
+  readonly env: BoardEnv = { ...DEFAULT_ENV };
+  /** The virtual devices. Set faults before the first run() to have them at boot. */
+  readonly board: Board;
   readonly tms: ReceivedTm[] = [];
   /** Frames from the firmware that did not decode, and over-long frames. */
   readonly badFrames: (PacketError | 'overflow')[] = [];
@@ -45,6 +50,7 @@ export class Ground {
         if (port === 0) this.onByte(byte);
       },
     });
+    this.board = new Board(this.machine, this.env);
   }
 
   private onByte(byte: number): void {

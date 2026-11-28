@@ -3,6 +3,7 @@
 // streams UART bytes and statistics to the main thread.
 
 import { benchmarkInterpreter } from './bench';
+import { Board, DEFAULT_ENV, type BoardEnv } from './board';
 import { bootromB1 } from './bootrom';
 import { EmulatorError, Machine } from './machine';
 import type { EmuStats, MainToWorker, UartPort, WorkerToMain } from './protocol';
@@ -25,6 +26,8 @@ function post(msg: WorkerToMain, transfer: Transferable[] = []): void {
 
 let firmware: Uint8Array | null = null;
 let machine: Machine | null = null;
+/** Device inputs. They belong to the outside world, so a firmware reset does not change them. */
+const env: BoardEnv = { ...DEFAULT_ENV };
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -48,6 +51,7 @@ function createMachine(): void {
     onUartByte: (port: UartPort, byte: number) => uartBuf[port].push(byte),
     onLog: (level, source, message) => post({ type: 'log', level, source, message }),
   });
+  new Board(machine, env);
   targetNanos = 0;
   resetStats();
 }
@@ -165,6 +169,9 @@ self.onmessage = (ev: MessageEvent<MainToWorker>) => {
     }
     case 'uartFeed':
       machine?.uartRx(ev.data.port, ev.data.bytes);
+      break;
+    case 'env':
+      env.densityPgM3 = ev.data.densityPgM3;
       break;
     case 'reset': {
       const wasRunning = running;
