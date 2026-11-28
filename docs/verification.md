@@ -1,7 +1,7 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 implemented.** All tests below exist and pass (`make check`).
+Status: **M1 and M2 implemented.** All tests below exist and pass (`make check`).
 
 ## Tagging convention
 
@@ -43,11 +43,34 @@ Files: C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests
 | REQ-MOD-004 | U | `test_mode.c`: `test_REQ_MOD_004_transition_table` | All 18 (current, requested) pairs against ICD §8.3, including the failure data |
 | | S | `REQ-MOD-004: forbidden mode TC rejected, mode unchanged` | BOOT, LOW_POWER and 7 → TM(1,2) `BAD_VALUE`, no event, still SAFE |
 | REQ-QUA-003 | T | `make fw-test` | `app/` and `services/` built with the host gcc, the strict flags and ASan/UBSan, without the Pico SDK on the include path (`fw/tests/CMakeLists.txt`) |
-| REQ-QUA-004 | U + TS | `test_golden_vectors.c`: `test_REQ_QUA_004_{crc,cobs,packet,frame_errors,stream}` · `link/golden-vectors.test.ts`: `REQ-QUA-004: <vector id>` (one test per vector) | ICD §12, GV-1 to GV-4, on 52 vectors. `make vectors-check` checks that the committed vectors match `tools/vectors/make_vectors.py`, and that `build/vectors-{c,ts}.txt` both equal the set of vector IDs |
+| REQ-QUA-004 | U + TS | `test_golden_vectors.c`: `test_REQ_QUA_004_{crc,cobs,packet,frame_errors,stream}` · `link/golden-vectors.test.ts`: `REQ-QUA-004: <vector id>` (one test per vector) | ICD §12, GV-1 to GV-4, on 53 vectors (52 at M1, plus `pkt-tm-hk-sid1-m2`). `make vectors-check` checks that the committed vectors match `tools/vectors/make_vectors.py`, and that `build/vectors-{c,ts}.txt` both equal the set of vector IDs |
 
 Not tied to a requirement, but tested: deframer FR-1, ring buffer wrap, event queue
 overflow and the `LINK_ERRORS` rate limit, parameter get/set all-or-nothing, `BAD_TYPE`,
 TM(1,1) before `MODE_CHANGED`, and the HK period parameter (system test `ICD §8.2`).
+
+## M2: density sensor
+
+C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests are in
+`web/tests/dens01-system.test.ts`. They check the I2C traffic as well as the telemetry.
+Level **D** = unit test of the virtual device or the bus adapter (Vitest).
+
+| Requirement | Level | Tests | What they check |
+|---|---|---|---|
+| REQ-SENS-001 | U | `test_dens01.c`: `test_REQ_SENS_001_read_is_one_burst`, `…_valid_range_limits`, `…_status_flags_and_order`, `…_bus_errors` | One 4-byte burst from 0x03, 24-bit big-endian decoding, both range limits and one LSB outside them, the order of the checks, and output unchanged on failure |
+| | U | `test_dens_mon.c`: `test_REQ_SENS_001_one_read_per_tick`, `…_last_valid_value_kept`, `…_hk_has_the_fresh_value` · `test_hk.c`: `test_REQ_SENS_001_hk_sid1_density_fields` · `link/hk.test.ts`: `REQ-SENS-001: decodes the M2 density fields` | One read per tick, done before HK; the last valid value is kept, with the status and failure count; HK offsets 20–27, encoded and decoded |
+| | S | `REQ-SENS-001: one burst read every CTRL_PERIOD` | 100 reads in 10 s, 100 ms ± 1 ms apart, with the expected bytes; HK equals the latest value read on the bus |
+| | S | `REQ-SENS-001: housekeeping follows the density`, `…: the last valid value is kept on a fault flag or an out-of-range value` | HK matches the input within the ±0.1 % noise and follows a change; `FAULT` and `OUT_OF_RANGE` keep the last valid value, and the firmware recovers |
+| | S | `REQ-SENS-001: a NACK is reported as NACK, and the first read after it works` | Status NACK, not TIMEOUT; 10 failed reads in 1 s and none after the fault clears. Regression test for the TX_EMPTY workaround (`docs/emulator-support.md`) |
+| REQ-SENS-002 | U | `test_dens01.c`: `test_REQ_SENS_002_init_bus_traffic`, `…_wrong_id_not_enabled`, `…_no_answer`, `…_enable_write_fails` | Identifier read before the enable write; a device with the wrong identifier is never written to; each failure status |
+| | U | `test_dens_mon.c`: `test_REQ_SENS_002_no_answer_stays_safe`, `…_wrong_id_stays_safe`, `…_reset_clears_the_failure` · `link/hk.test.ts`: `REQ-SENS-002: describes DENS_INIT_FAILED` | Event contents, no periodic reads, NOMINAL rejected with `NOT_ALLOWED` until reset, and the event text on the ground |
+| | S | `REQ-SENS-002: at boot, the identifier is checked before measuring is enabled`, `…: no device at boot…`, `…: wrong identifier at boot…` | The boot traffic; for each failure, the event, SAFE, no more traffic even once the device works again, NOMINAL rejected, and a ping still answered |
+| Device and bus | D | `devices/dens01.test.ts` (13 tests), `devices/i2c-bus.test.ts` (5 tests) | The model against `docs/devices/dens01.md`, with section numbers in the titles; the bus adapter driven through the RP2040 I2C registers, including TX_EMPTY after an address NACK |
+| REQ-QUA-003 | T | `make fw-test` | Now also builds `drivers/` without the Pico SDK |
+
+The C timeout path is only tested with the fake HAL: the virtual devices always
+answer or send NACK, so a real bus timeout is not exercised. Real I2C timing,
+pull-ups and the NACK behaviour of a real chip are not verified until M13.
 
 ### How the C suite reads the JSON vectors
 
@@ -57,6 +80,10 @@ before the build, and fails on any field it does not know. That way both
 suites read the same source files, and nobody copies a vector by hand.
 
 ## Requirement review history
+
+- 2026-11-28, M2 review, accepted with the M2 plan and applied in requirements v0.3 and
+  ICD v0.4: after a failed boot check, NOMINAL is rejected until reset (before, a TC could
+  enter NOMINAL without a sensor), and there are no periodic reads (REQ-SENS-001/002).
 
 - 2026-11-28, M1 review: eight issues raised (counter naming, unknown APID, ping
   delay endpoints, HK period and tolerance, reset cause at M1, "valid" TC,

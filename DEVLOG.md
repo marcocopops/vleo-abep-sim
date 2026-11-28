@@ -1,5 +1,98 @@
 # DEVLOG
 
+## 2026-11-28: M2 Density sensor (DENS-01)
+
+Branch `m2-dens01`, not pushed.
+
+### Done
+- **Docs:** `docs/devices/dens01.md` (draft), requirements v0.3, ICD v0.4, and the M2 part of
+  `docs/verification.md`. `tools/README.md` still described the M0 browser check; it is now up to date.
+- **Firmware:** `hal/hal_i2c` (polled SDK transfers, always with a timeout), the new `drivers/`
+  layer with `dens01`, and `app/dens_mon`. HK SID 1 goes from 20 to 28 bytes. New event
+  `DENS_INIT_FAILED`. Size: 17.8 KB text and 3.4 KB bss. No allocator is linked (checked with
+  `nm`), and the boot ROM is still not used (the ROM test now runs with the sensor attached).
+- **Web:** I2C bus adapter, DENS-01 model with seeded noise and three faults, and a board shared
+  by the worker and the tests. The HK panel shows the density, and a slider sets it.
+- **Emulator gap found and reproduced:** rp2040js never sets TX_EMPTY after an address NACK on a
+  write. With a throwaway SDK firmware:
+
+  | Case | Without the fix | With the fix |
+  |---|---|---|
+  | Write to a missing device, with timeout | −2 (timeout) | −1 (address NACK) |
+  | Next write, to a present device | −1 (stale abort) | 1 byte written |
+  | Write to a missing device, no timeout | had not returned after 200 ms | −1 |
+
+  Our bus adapter sets the bit. rp2040js is not patched, and `fw/` has no special case. With the
+  fix removed, three tests fail, so the tests do protect it.
+- `make check` (firmware and host tests rebuilt from scratch): exit 0. 14/14 host test executables,
+  108/108 Vitest tests, all 53 vectors checked by both suites, web build OK, zero compiler warnings
+  (only the known TinyUSB CMake message).
+- `make browser-check`: PASS in headless Chrome 156 and Firefox 158. After the slider moved, HK
+  showed 1.001e-9 kg/m³ (set to 1e-9), at 1.00× real time.
+
+### Decisions
+Accepted by Marc-Antoine with the M2 plan:
+- After a failed boot check, NOMINAL is rejected with `NOT_ALLOWED` and the sensor is not read,
+  until the next reset. There is no retry.
+- A value is valid if the transfer works, `FAULT` = 0, `DRDY` = 1 and it is in range. Otherwise HK
+  keeps the last valid value, and the status says why. Counting failures, detecting a stuck value
+  and switching to SAFE stay in M5.
+- `DENSITY_MIN` = 20 000 pg/m³, TBC. No CRC on the sensor data. The slider is temporary, but the
+  `env` message behind it stays for M3.
+
+Made during implementation:
+- **Two existing tests changed, neither weakened.** `test_hk.c` expects 28 bytes instead of 20 (in
+  the plan). The exact comparison in `codec.test.ts` also expects the three new fields to be
+  `null` for its 22-byte report (not listed in the plan). All their earlier checks are unchanged.
+- In the host build, `fw_core` and `fw_support` (the fakes) now depend on each other. The code
+  under test calls the fake HAL, and the linker reads static libraries in order, so it could miss
+  a fake that no test uses directly.
+- The virtual sensor works out its samples when it is read, so it needs no emulator alarms. It
+  uses the density at the time of the read, not at the exact sample time (at most 50 ms earlier).
+
+### Concepts introduced (for interview prep)
+- **START, STOP and repeated START:** SDA normally changes only while SCL is low. SDA falling
+  while SCL is high is a START, and SDA rising while SCL is high is a STOP. A repeated START is a
+  START without a STOP before it: the controller keeps the bus between writing the register
+  pointer and reading the data.
+- **Address byte:** the 7-bit address shifted left by one, plus the R/W bit. 0x2A is therefore
+  `0x54` for a write and `0x55` for a read on a logic analyzer.
+- **ACK and NACK:** on the ninth clock, the receiver pulls SDA low to acknowledge (ACK). If SDA
+  stays high, it is a NACK: no device at that address, or a refused byte. In a read, the
+  controller is the receiver. It NACKs the last byte to say it wants no more, which is not an error.
+- **Open-drain and pull-ups:** devices only pull the lines low, and resistors pull them high, so
+  two devices can never drive a line in opposite directions. Weak pull-ups make the rising edges
+  slow, which limits the speed. That is why a 400 kHz bus needs external resistors.
+- **Register pointer and auto-increment:** the first byte written selects a register, and each
+  data byte moves to the next one. One burst can then read several registers.
+- **Torn reads and latching:** if a sample arrives between two bytes, the value can mix both
+  samples (0x00FFFF then 0x010000 could be read as 0x01FFFF). DENS-01 latches the whole sample
+  when it is addressed for a read, so a single burst is always coherent.
+- **Polling with a timeout, or interrupts:** the sensor read polls for about 160 µs every 100 ms
+  (0.16 % of the time), so interrupts would add complexity for little gain. The UART needs
+  interrupts because bytes arrive at any time. Without a timeout, a stuck bus would stop the whole
+  main loop.
+- **Check the identity first:** the driver reads WHO_AM_I before it writes anything, so it never
+  configures the wrong chip.
+
+### Open issues
+- **Owner approval needed:** `docs/devices/dens01.md` (draft v0.1), and still ICD §13 from M1.
+  Please also check the wording of requirements v0.3 and ICD v0.4 (§14).
+- **To confirm on a real Pico (M13):** that TX_EMPTY is set after an address NACK. This is inferred
+  from the SDK's register docs and API docs, not measured. Also the real I2C timing and pull-ups.
+- **Bus timeouts (M5):** only tested with the fake HAL, because the virtual devices always answer
+  or send NACK. rp2040js does not really reset the I2C block, so calling `i2c_init()` again cannot
+  recover a stuck controller there. Recovery needs its own design.
+- rp2040js has no I2C bus timing, so the 160 µs per read is calculated, not measured.
+- The browser check reads values from the page, but nobody has looked at the new layout yet.
+- `.vscode/` is untracked and was left alone.
+- Carried over: the `bootromB1` replacement (blocks M6), the project license, newlib notices, and
+  a test on a real Pico.
+
+### Next step
+M3: the toy physics model and `docs/physics.md`, the orbit animation and the charts. The physics
+sends its density through the existing `env` message, replacing the slider.
+
 ## 2026-11-28: M1 Ground link
 
 Branch `m1-ground-link`, not pushed.
