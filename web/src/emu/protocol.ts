@@ -34,6 +34,12 @@ export interface EmuStats {
 export type WorkerToMain =
   | { type: 'ready'; firmwareBytes: number }
   | { type: 'state'; running: boolean }
+  /**
+   * Emulated time since reset. Drives the physics (docs/physics.md §1). Sent about every
+   * 20 ms of emulated time, after the UART bytes, and on pause. `boot` goes up each time a
+   * machine is created, which is when `emuNs` restarts from 0.
+   */
+  | { type: 'time'; boot: number; emuNs: number }
   | { type: 'uart'; port: UartPort; bytes: Uint8Array }
   | { type: 'stats'; stats: EmuStats }
   | { type: 'bench'; mhz: number; instructions: number; wallMs: number }

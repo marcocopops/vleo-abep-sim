@@ -1,12 +1,15 @@
 import './style.css';
-import { DEFAULT_ENV } from './emu/board';
 import type { MainToWorker, WorkerToMain } from './emu/protocol';
 import { GroundLink } from './link/ground';
 import { cobsEncode } from './link/cobs';
 import { APID_OBSW, encodePacket } from './link/packet';
 import { describeTm, MODE, PARAM, tcGetParams, tcPing, tcSetMode, type TcBody } from './link/tmtc';
+import { TIME_WARP } from './physics/config';
+import { OrbitModel } from './physics/model';
+import { SimClock } from './physics/sim-clock';
 import { ConsolePanel } from './ui/console';
 import { HkPanel } from './ui/hk-panel';
+import { PhysicsPanel } from './ui/physics-panel';
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -16,6 +19,7 @@ function $(id: string): HTMLElement {
 
 const consolePanel = new ConsolePanel($('link-console'));
 const hkPanel = new HkPanel($('hk'));
+const physicsPanel = new PhysicsPanel($('physics'));
 const statsEl = $('stats');
 const runBtn = $('run') as HTMLButtonElement;
 const resetBtn = $('reset') as HTMLButtonElement;
@@ -54,6 +58,10 @@ function sendCorrupted(): void {
   send({ type: 'uartFeed', port: 0, bytes: frame }, [frame.buffer]);
 }
 
+// The physics belongs to the outside world, so a firmware reset does not change it.
+const model = new OrbitModel();
+const simClock = new SimClock();
+
 let running = false;
 
 worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
@@ -69,10 +77,16 @@ worker.onmessage = (ev: MessageEvent<WorkerToMain>) => {
     case 'uart':
       if (msg.port === 0) ground.receive(msg.bytes);
       break;
+    case 'time': {
+      const steps = simClock.stepsDue(msg.boot, msg.emuNs);
+      for (let i = 0; i < steps; i++) model.step();
+      if (steps > 0) sendEnv();
+      break;
+    }
     case 'stats': {
       const s = msg.stats;
       statsEl.textContent =
-        `emulated ${s.emuTimeS.toFixed(1)} s · ${s.realtimeRatio.toFixed(2)}× real time · ` +
+        `emulated ${s.emuTimeS.toFixed(1)} s · ${s.realtimeRatio.toFixed(2)}× real time · time warp ${TIME_WARP}× · ` +
         `firmware CPU ${s.cpuMHz.toFixed(2)} MHz · worker load ${(s.load * 100).toFixed(0)} %`;
       break;
     }
@@ -113,20 +127,22 @@ $('tc-params').onclick = () =>
   sendTc('get HK_PERIOD_MS, FW_BUILD_ID', tcGetParams([PARAM.HK_PERIOD_MS, PARAM.FW_BUILD_ID]));
 $('tc-corrupt').onclick = sendCorrupted;
 
-// Density slider: log10 of the density in pg/m³. A manual input until the M3 physics model,
-// which will send the same 'env' message.
-const densityInput = $('density') as HTMLInputElement;
-const densityValue = $('density-value');
-const showDensity = (pgM3: number) => {
-  densityValue.textContent = (pgM3 * 1e-15).toExponential(2);
+/** Give the sensor the physics density. */
+function sendEnv(): void {
+  send({ type: 'env', densityPgM3: model.densityPgM3 });
+}
+
+$('restart-orbit').onclick = () => {
+  model.restart();
+  sendEnv();
 };
-densityInput.value = String(Math.log10(DEFAULT_ENV.densityPgM3));
-showDensity(DEFAULT_ENV.densityPgM3);
-densityInput.oninput = () => {
-  const densityPgM3 = Math.round(10 ** Number(densityInput.value));
-  showDensity(densityPgM3);
-  send({ type: 'env', densityPgM3 });
-};
+
+/** Redraw what follows the physics. The physics itself advances on the 'time' messages. */
+function render(): void {
+  physicsPanel.update(model);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
 
 async function loadFirmware(): Promise<void> {
   const url = new URL('fw/firmware.bin', document.baseURI);
@@ -139,4 +155,5 @@ async function loadFirmware(): Promise<void> {
   send({ type: 'load', firmware }, [firmware.buffer]);
 }
 
+sendEnv(); // before the firmware, so that its first sensor read uses the physics
 void loadFirmware();

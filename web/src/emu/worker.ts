@@ -10,7 +10,7 @@ import type { EmuStats, MainToWorker, UartPort, WorkerToMain } from './protocol'
 
 declare const self: DedicatedWorkerGlobalScope;
 
-/** Emulated seconds per wall-clock second. 1 = real time. (TIME_WARP for physics comes later.) */
+/** Emulated seconds per wall-clock second. 1 = real time. Not the physics TIME_WARP. */
 const SPEED = 1;
 /** Max wall time spent executing per slice, so the worker stays responsive to messages. */
 const SLICE_BUDGET_MS = 12;
@@ -19,6 +19,8 @@ const CYCLE_CHUNK = 50_000;
 /** If the tab was throttled or the emulator is too slow, drop backlog beyond this. */
 const MAX_LAG_MS = 100;
 const STATS_PERIOD_MS = 500;
+/** Emulated time between two 'time' messages (at least). */
+const TIME_PERIOD_NS = 20e6;
 
 function post(msg: WorkerToMain, transfer: Transferable[] = []): void {
   self.postMessage(msg, transfer);
@@ -28,6 +30,10 @@ let firmware: Uint8Array | null = null;
 let machine: Machine | null = null;
 /** Device inputs. They belong to the outside world, so a firmware reset does not change them. */
 const env: BoardEnv = { ...DEFAULT_ENV };
+/** Goes up each time a machine is created: emulated time restarts from 0. */
+let boot = 0;
+/** Emulated time of the latest 'time' message. */
+let timePostedNs = 0;
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -52,6 +58,8 @@ function createMachine(): void {
     onLog: (level, source, message) => post({ type: 'log', level, source, message }),
   });
   new Board(machine, env);
+  boot++;
+  timePostedNs = 0;
   targetNanos = 0;
   resetStats();
 }
@@ -72,6 +80,13 @@ function flushUart(): void {
       post({ type: 'uart', port, bytes }, [bytes.buffer]);
     }
   }
+}
+
+/** Send the emulated time if it has advanced by at least `minNs`. */
+function postTime(minNs: number): void {
+  if (!machine || machine.nanos - timePostedNs < minNs) return;
+  timePostedNs = machine.nanos;
+  post({ type: 'time', boot, emuNs: timePostedNs });
 }
 
 function maybePostStats(now: number): void {
@@ -104,6 +119,7 @@ function slice(): void {
   } catch (err) {
     running = false;
     flushUart();
+    postTime(0);
     const message = err instanceof EmulatorError || err instanceof Error ? err.message : String(err);
     post({ type: 'fatal', message });
     post({ type: 'state', running });
@@ -118,6 +134,7 @@ function slice(): void {
   }
 
   flushUart();
+  postTime(TIME_PERIOD_NS);
   maybePostStats(end);
   timer = setTimeout(slice, 0);
 }
@@ -136,6 +153,7 @@ function pause(): void {
   running = false;
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  postTime(0);
   post({ type: 'state', running });
 }
 

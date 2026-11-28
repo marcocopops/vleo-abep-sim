@@ -149,7 +149,8 @@ button:hover {
   padding: 0.6rem 0.75rem;
 }
 
-#hk dl {
+#hk dl,
+#physics dl {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 0.2rem 0.75rem;
@@ -158,11 +159,13 @@ button:hover {
   font-size: 0.85rem;
 }
 
-#hk dt {
+#hk dt,
+#physics dt {
   color: var(--muted);
 }
 
-#hk dd {
+#hk dd,
+#physics dd {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -176,24 +179,18 @@ button:hover {
   color: var(--accent);
 }
 
-.env {
-  padding: 0.6rem 0.75rem;
-  font-size: 0.85rem;
+.physics-actions {
+  padding: 0 0.75rem 0.6rem;
 }
 
-.env output {
-  font-variant-numeric: tabular-nums;
-}
-
-.env input {
-  width: 100%;
-  margin: 0.4rem 0;
-}
-
-.env p {
-  margin: 0;
+.physics-actions p {
+  margin: 0.4rem 0 0;
   color: var(--muted);
   font-size: 0.75rem;
+}
+
+#physics-status[data-reentered='true'] {
+  color: #f85149;
 }
 
 #hk-dens-status[data-ok='true'] {

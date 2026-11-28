@@ -5,7 +5,7 @@ on the host.
 
 | Command | What it does |
 |---|---|
-| `make browser-check` (`BROWSERS=chrome\|firefox\|all`) | Builds `fw` and `web/dist`, serves the build with `vite preview` (port 5174), and opens it in **headless** Chrome and/or Firefox with throwaway profiles. After 8 s it checks the boot events, housekeeping (SAFE, uptime, density and sensor status) and a ping, then moves the density slider and expects the new value in housekeeping. It also checks the real-time ratio (1.00 ± 0.10) and the benchmark, and flags unexpected console warnings or errors. Prints the page content, then `PASS`/`FAIL`, and exits non-zero on failure. |
+| `make browser-check` (`BROWSERS=chrome\|firefox\|all`) | Builds `fw` and `web/dist`, serves the build with `vite preview` (port 5174), and opens it in **headless** Chrome and/or Firefox with throwaway profiles. After 8 s it checks the boot events, housekeeping (SAFE, uptime, density and sensor status) and a ping. The density in housekeeping must match the page's true density within 5 %, at the start and 8 s or more later, and both must have changed. The altitude must fall, stop while paused, not rise after a firmware reset, and return to about 200 km after Restart orbit, which must not reset the firmware. It also checks the real-time ratio (1.00 ± 0.10) and the benchmark, and flags unexpected console warnings or errors. Prints the page content, then `PASS`/`FAIL`, and exits non-zero on failure. |
 | `make coldboot-experiment` | Tries to boot the firmware from the boot ROM reset vector instead of boot2. Expected with rp2040js 1.4.3: `COLD BOOT DOES NOT WORK` (see `docs/emulator-support.md`, "Boot"). Re-run after upgrading rp2040js or replacing the boot ROM. |
 
 ## How the browser check works

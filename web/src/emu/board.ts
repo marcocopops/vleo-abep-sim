@@ -10,7 +10,7 @@ export interface BoardEnv {
   densityPgM3: number;
 }
 
-/** 2e-10 kg/m³. A manual starting value until the M3 physics model. */
+/** 2e-10 kg/m³. Used until the owner sets a value. The page sends the physics density first. */
 export const DEFAULT_ENV: Readonly<BoardEnv> = { densityPgM3: 200_000 };
 
 export class Board {

@@ -11,32 +11,52 @@ const BENCH_WAIT_MS = 4000; // the benchmark runs ~2 s
 // One line per console entry (without the hidden raw-frame bytes).
 const CONSOLE_JS =
   "Array.from(document.getElementById('link-console').children, (c) => c.firstChild.textContent).join('\\n')";
-// As a JSON string: WebDriver BiDi does not return objects as plain values.
-const HK_JS =
-  "JSON.stringify(Object.fromEntries(Array.from(document.querySelectorAll('#hk dt'), (dt) => [dt.textContent, dt.nextElementSibling.textContent])))";
+// Both panels at the same moment, as a JSON string: WebDriver BiDi does not return objects
+// as plain values.
+const PANELS_JS = `JSON.stringify(Object.fromEntries(['hk', 'physics'].map((id) =>
+  [id, Object.fromEntries(Array.from(document.querySelectorAll('#' + id + ' dt'),
+    (dt) => [dt.textContent, dt.nextElementSibling.textContent]))])))`;
 
-// Move the density slider to 10^6 pg/m³ = 1e-9 kg/m³, as a user would.
-const SET_DENSITY_JS =
-  "{ const d = document.getElementById('density'); d.value = '6'; d.dispatchEvent(new Event('input', { bubbles: true })); }";
-const DENSITY_WAIT_MS = 2500; // at least two housekeeping reports
+const LATER_WAIT_MS = 8000; // enough of an orbit (about 59 s) for the density to change clearly
+const PAUSE_SETTLE_MS = 500; // messages sent before the pause have arrived
+const PAUSE_WAIT_MS = 1000;
+const RESET_WAIT_MS = 2000;
+const RESTART_WAIT_MS = 2500; // at least two housekeeping reports
 
-/** Let the firmware run, read housekeeping, send a ping, read again, move the slider, then run the benchmark. */
+/** Run the page through the whole check and return what it showed at each step. */
 export async function collect(evaluate) {
+  const panels = async () => JSON.parse(await evaluate(PANELS_JS));
+  const click = (id) => evaluate(`document.getElementById('${id}').click()`);
+
   await sleep(RUN_MS);
   const ua = await evaluate('navigator.userAgent');
-  const hkBefore = JSON.parse(await evaluate(HK_JS));
-  await evaluate("document.getElementById('tc-ping').click()");
+  const before = await panels();
+  await click('tc-ping');
   await sleep(PING_WAIT_MS);
   const link = await evaluate(CONSOLE_JS);
-  const hkAfter = JSON.parse(await evaluate(HK_JS));
-  await evaluate(SET_DENSITY_JS);
-  await sleep(DENSITY_WAIT_MS);
-  const hkDensity = JSON.parse(await evaluate(HK_JS));
+  const hkAfter = (await panels()).hk;
+  await sleep(LATER_WAIT_MS);
+  const later = await panels();
   const stats = await evaluate("document.getElementById('stats').textContent");
-  await evaluate("document.getElementById('bench').click()");
+
+  await click('run'); // pause
+  await sleep(PAUSE_SETTLE_MS);
+  const paused = await panels();
+  await sleep(PAUSE_WAIT_MS);
+  const stillPaused = await panels();
+  await click('run');
+
+  await click('reset');
+  await sleep(RESET_WAIT_MS);
+  const afterReset = await panels();
+  await click('restart-orbit');
+  await sleep(RESTART_WAIT_MS);
+  const afterRestart = await panels();
+
+  await click('bench');
   await sleep(BENCH_WAIT_MS);
   const bench = (await evaluate(CONSOLE_JS)).split('\n').find((l) => l.includes('benchmark:')) ?? '';
-  return { ua, link, hkBefore, hkAfter, hkDensity, stats, bench };
+  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, stats, bench };
 }
 
 /** Known, documented console messages that are not failures (docs/emulator-support.md). */
@@ -50,7 +70,9 @@ const EXPECTED_LOGS = [
 ];
 
 /** Judge the collected result. Returns a list of failure messages (empty = pass). */
-export function verdict({ link, hkBefore, hkAfter, hkDensity, stats, bench }, logs) {
+export function verdict(result, logs) {
+  const { link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, stats, bench } = result;
+  const hkBefore = before.hk;
   const failures = [];
   const lines = link.split('\n');
   const has = (re) => lines.some((l) => re.test(l));
@@ -69,17 +91,41 @@ export function verdict({ link, hkBefore, hkAfter, hkDensity, stats, bench }, lo
     failures.push(`TC accepted ${hkBefore['TC accepted']} -> ${hkAfter['TC accepted']}, expected +1`);
   }
 
-  // DENS-01: the default density at first, then the slider's. The sensor noise is ±0.1 %;
-  // 0.2 % also covers the rounding on the page.
-  for (const [when, hk, expected] of [
-    ['at start', hkBefore, 2e-10],
-    ['after moving the slider', hkDensity, 1e-9],
-  ]) {
-    const density = Number(hk['Density (kg/m³)']);
-    if (!(Math.abs(density - expected) <= 0.002 * expected)) {
-      failures.push(`density ${hk['Density (kg/m³)']} ${when}, expected ${expected} ± 0.2 %`);
+  // DENS-01 measures the physics. Housekeeping is up to 1 s old, and the true density changes
+  // by up to 3.4 % per second. The rest of the 5 % allows for message delays. The exact check
+  // (sensor noise only) is web/tests/physics-system.test.ts.
+  const measured = (p) => Number(p.hk['Density (kg/m³)']);
+  const truth = (p) => Number(p.physics['True density (kg/m³)']);
+  for (const [when, p] of [['at start', before], ['later', later]]) {
+    if (!(Math.abs(measured(p) - truth(p)) <= 0.05 * truth(p))) {
+      failures.push(`density ${measured(p)} ${when}, expected ${truth(p)} ± 5 %`);
     }
-    if (hk['Density sensor'] !== 'OK') failures.push(`density sensor ${hk['Density sensor']} ${when}, expected OK`);
+    if (p.hk['Density sensor'] !== 'OK') failures.push(`density sensor ${p.hk['Density sensor']} ${when}, expected OK`);
+  }
+  // Both must change by more than the sensor noise: ±0.1 % on each value, so 0.2 % in total.
+  for (const [name, get] of [['measured', measured], ['true', truth]]) {
+    if (!(Math.abs(get(later) - get(before)) > 0.002 * get(before))) {
+      failures.push(`${name} density did not change: ${get(before)} -> ${get(later)}`);
+    }
+  }
+
+  const altitude = (p) => Number(p.physics['Altitude (km)']);
+  const uptime = (p) => Number(p.hk['Uptime (s)']);
+  if (!(altitude(later) < altitude(before))) {
+    failures.push(`altitude ${altitude(before)} -> ${altitude(later)} km without thrust, expected it to fall`);
+  }
+  if (!(altitude(stillPaused) === altitude(paused))) {
+    failures.push(`altitude ${altitude(paused)} -> ${altitude(stillPaused)} km while paused, expected no change`);
+  }
+  if (!(uptime(afterReset) < uptime(later))) failures.push(`uptime ${uptime(afterReset)} s after a firmware reset`);
+  if (!(altitude(afterReset) <= altitude(stillPaused))) {
+    failures.push(`altitude ${altitude(stillPaused)} -> ${altitude(afterReset)} km after a firmware reset, expected no rise`);
+  }
+  if (!(altitude(afterRestart) > altitude(afterReset) && Math.abs(altitude(afterRestart) - 200) <= 0.1)) {
+    failures.push(`altitude ${altitude(afterRestart)} km after Restart orbit, expected 200 ± 0.1 km`);
+  }
+  if (!(uptime(afterRestart) > uptime(afterReset))) {
+    failures.push(`uptime ${uptime(afterReset)} -> ${uptime(afterRestart)} s: Restart orbit must not reset the firmware`);
   }
 
   const ratio = /([\d.]+)× real time/.exec(stats);
@@ -102,7 +148,13 @@ export function report(result, logs, failures) {
   console.log(`stats: ${result.stats}`);
   console.log(`bench: ${result.bench}`);
   console.log(`HK:    ${JSON.stringify(result.hkAfter)}`);
-  console.log(`HK after moving the slider: ${JSON.stringify(result.hkDensity)}`);
+  for (const step of ['before', 'later', 'paused', 'stillPaused', 'afterReset', 'afterRestart']) {
+    const { hk, physics } = result[step];
+    console.log(
+      `${step}: altitude ${physics['Altitude (km)']} km, true density ${physics['True density (kg/m³)']}, ` +
+        `measured ${hk['Density (kg/m³)']} (${hk['Density sensor']}), uptime ${hk['Uptime (s)']} s`,
+    );
+  }
   console.log(`--- link console ---\n${result.link.trim()}`);
   console.log(`--- console (${logs.length}) ---\n${logs.join('\n')}`);
   console.log(failures.length ? `FAIL\n  ${failures.join('\n  ')}` : 'PASS');
