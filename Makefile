@@ -17,6 +17,7 @@ DOCKER_TTY := $(shell [ -t 0 ] && echo -it)
 
 FW_BUILD   := build/fw
 FW_VERSION  = $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
 .PHONY: image fw fw-test web-deps web-dev web-build web-test browser-check coldboot-experiment check clean
@@ -37,8 +38,12 @@ fw: $(STAMP)
 	@mkdir -p $(WEB_FW_DIR)
 	cp $(FW_BUILD)/vleo_fw.bin $(WEB_FW_DIR)/firmware.bin
 
-fw-test:
-	@echo "fw-test: no host unit tests yet (added at M1)"
+# Host unit tests (Unity): app/ and services/ built with the host gcc, no Pico SDK.
+fw-test: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) bash -c '\
+	  cmake -S fw/tests -B $(FW_TEST_BUILD) -G Ninja && \
+	  ninja -C $(FW_TEST_BUILD) && \
+	  ctest --test-dir $(FW_TEST_BUILD) --output-on-failure'
 
 ## Web ----------------------------------------------------------------------
 

@@ -1,0 +1,56 @@
+# Host unit tests for fw/src/app and fw/src/services (REQ-QUA-003).
+#
+# Built with the host gcc. The Pico SDK is deliberately NOT on the include path:
+# if app/ or services/ included an SDK header, this build would fail.
+# Run with `make fw-test`.
+cmake_minimum_required(VERSION 3.13...3.31)
+project(vleo_fw_tests C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+if(NOT DEFINED ENV{UNITY_PATH})
+    message(FATAL_ERROR "UNITY_PATH is not set (build with `make fw-test`)")
+endif()
+
+set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+set(FW_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+
+# AddressSanitizer + UndefinedBehaviorSanitizer: out-of-bounds accesses and
+# undefined behaviour (signed overflow, bad shifts...) abort the test.
+set(SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+set(STRICT -Wall -Wextra -Werror -Wconversion -Wshadow)
+
+add_library(unity STATIC $ENV{UNITY_PATH}/src/unity.c)
+target_include_directories(unity PUBLIC $ENV{UNITY_PATH}/src)
+target_compile_options(unity PRIVATE ${SANITIZE})
+
+# Code under test: the same sources as the firmware build.
+add_library(fw_core STATIC
+    ${FW_SRC}/services/cobs.c
+    ${FW_SRC}/services/crc16.c
+    ${FW_SRC}/services/deframer.c
+    ${FW_SRC}/services/packet.c
+    ${FW_SRC}/services/ringbuf.c
+)
+target_include_directories(fw_core PUBLIC ${FW_SRC})
+target_compile_options(fw_core PRIVATE ${STRICT} ${SANITIZE})
+
+
+enable_testing()
+
+function(fw_unit_test name)
+    add_executable(${name} unit/${name}.c)
+    target_link_libraries(${name} PRIVATE fw_core unity)
+    target_compile_options(${name} PRIVATE ${STRICT} ${SANITIZE})
+    target_link_options(${name} PRIVATE ${SANITIZE})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+fw_unit_test(test_crc16)
+fw_unit_test(test_cobs)
+fw_unit_test(test_deframer)
+fw_unit_test(test_packet)
+fw_unit_test(test_ringbuf)
+
