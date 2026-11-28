@@ -1,6 +1,6 @@
 # Requirements — vleo-abep-sim firmware
 
-Owner: Marc-Antoine Meunier · Status: **draft v0.1**
+Owner: Marc-Antoine Meunier · Status: **draft v0.2** (v0.2: M1 review, see `docs/verification.md`)
 
 ## Conventions
 
@@ -17,7 +17,7 @@ Owner: Marc-Antoine Meunier · Status: **draft v0.1**
 
 | Name | Value | Status |
 |---|---|---|
-| `HK_PERIOD` | 1 s (±10 %) | TBC |
+| `HK_PERIOD` | 1 s (default of the ICD parameter `HK_PERIOD_MS`) | TBC |
 | `CTRL_PERIOD` | 100 ms | TBC |
 | `PING_MAX_DELAY` | 100 ms | TBC |
 | `SENSOR_FAIL_LIMIT` | 3 consecutive failed reads | TBC |
@@ -30,20 +30,23 @@ Owner: Marc-Antoine Meunier · Status: **draft v0.1**
 | ID | Requirement | Verif. |
 |---|---|---|
 | REQ-LINK-001 | The firmware shall exchange telecommands (TC) and telemetry (TM) over UART0 using the packet format, CRC-16/CCITT-FALSE and COBS framing defined in `docs/icd-tmtc.md`. | T |
-| REQ-LINK-002 | The firmware shall discard, without executing it, any received frame with an invalid COBS encoding, an invalid CRC, an inconsistent length field or an unknown APID, and shall increment a rejected-TC counter. | T |
-| REQ-LINK-003 | The firmware shall answer a ping TC with a ping TM within `PING_MAX_DELAY`. | T |
-| REQ-LINK-004 | The firmware shall emit a housekeeping TM every `HK_PERIOD` containing at least: current mode, uptime, accepted-TC counter and rejected-TC counter. Fields from later milestones are added to the ICD. | T |
+| REQ-LINK-002 | The firmware shall discard, without executing it, any received frame with an invalid COBS encoding, an invalid CRC, an inconsistent length field or an unknown APID, and shall increment a discarded-frame counter reported in housekeeping TM. | T |
+| REQ-LINK-003 | The firmware shall transmit TM(17,2) no later than `PING_MAX_DELAY` after receiving the last byte of a TC(17,1) frame. | T |
+| REQ-LINK-004 | Consecutive housekeeping TM packets shall be separated by `HK_PERIOD_MS` ± 10 %, whose default is `HK_PERIOD`, and shall contain at least: current mode, uptime, and the accepted-TC, rejected-TC and discarded-frame counters. | T |
 | REQ-LINK-005 | Each TM packet shall carry a sequence count, incremented per APID and wrapping modulo 2^14. | T |
 | REQ-LINK-006 | The firmware shall answer every TC that passes REQ-LINK-002 checks with an acceptance or rejection report identifying the TC by its sequence count. | T |
+
+Note: housekeeping fields from later milestones are added to the ICD (§7.2, append-only).
+REQ-MOD-001: at M1 only a power-on reset is observable in the emulator; the reset-cause values are verified at M9 (`REQ-WDG-xxx`).
 
 ## Modes — M1/M4
 
 | ID | Requirement | Verif. |
 |---|---|---|
-| REQ-MOD-001 | After any reset, the firmware shall enter SAFE mode and emit a boot event containing the reset cause. | T |
-| REQ-MOD-002 | The firmware shall leave SAFE mode for NOMINAL mode only on reception of a valid mode-change TC. | T |
+| REQ-MOD-001 | After any reset, the firmware shall emit a boot event containing the reset cause, followed by a first housekeeping TM reporting SAFE mode. | T |
+| REQ-MOD-002 | The firmware shall leave SAFE mode for NOMINAL mode only on an accepted mode-change TC (acknowledged by TM(1,1)). | T |
 | REQ-MOD-003 | In SAFE mode, the firmware shall command zero thrust. | T |
-| REQ-MOD-004 | The firmware shall reject a mode-change TC that is not allowed by the mode transition table in `docs/architecture.md`. | T |
+| REQ-MOD-004 | The firmware shall reject a mode-change TC that is not allowed by the mode transition table in `docs/icd-tmtc.md` §8.3. | T |
 
 ## Density sensor (DENS-01) — M2
 
@@ -76,6 +79,7 @@ Owner: Marc-Antoine Meunier · Status: **draft v0.1**
 | REQ-QUA-001 | The firmware shall build without warnings using the flags defined in `CLAUDE.md`. | I |
 | REQ-QUA-002 | The firmware shall not use dynamic memory allocation. | I, A |
 | REQ-QUA-003 | `app/` and `services/` shall build and run their unit tests on the host without the Pico SDK. | T |
+| REQ-QUA-004 | For every golden vector in `shared/vectors/`, the C and TypeScript implementations of COBS, CRC-16 and the TM/TC codec shall produce the same byte sequence when encoding, and shall accept or reject it identically, with the same decoded fields, when decoding. | T |
 
 ## Reserved for later milestones
 
