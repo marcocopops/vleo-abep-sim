@@ -37,6 +37,7 @@ add_library(fw_core STATIC
     ${FW_SRC}/app/tc_dispatch.c
     ${FW_SRC}/app/tm.c
     ${FW_SRC}/drivers/dens01.c
+    ${FW_SRC}/drivers/ppu01.c
     ${FW_SRC}/services/cobs.c
     ${FW_SRC}/services/crc16.c
     ${FW_SRC}/services/deframer.c
@@ -49,6 +50,7 @@ target_compile_options(fw_core PRIVATE ${STRICT} ${SANITIZE})
 # Fakes of the HAL and test helpers.
 add_library(fw_support STATIC
     fakes/fake_hal_i2c.c
+    fakes/fake_hal_spi.c
     fakes/fake_hal_uart.c
     support/tm_capture.c
 )
@@ -89,6 +91,7 @@ fw_unit_test(test_packet)
 fw_unit_test(test_ringbuf)
 fw_unit_test(test_dens01)
 fw_unit_test(test_dens_mon)
+fw_unit_test(test_ppu01)
 fw_unit_test(test_tm_tx)
 fw_unit_test(test_hk)
 fw_unit_test(test_mode)

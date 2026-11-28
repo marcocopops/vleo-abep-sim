@@ -30,6 +30,7 @@ set(FW_SOURCES
     src/app/tc_dispatch.c
     src/app/tm.c
     src/drivers/dens01.c
+    src/drivers/ppu01.c
     src/services/cobs.c
     src/services/crc16.c
     src/services/deframer.c
@@ -37,6 +38,7 @@ set(FW_SOURCES
     src/services/ringbuf.c
     src/hal/hal_cpu.c
     src/hal/hal_i2c.c
+    src/hal/hal_spi.c
     src/hal/hal_time.c
     src/hal/hal_uart.c
 )
@@ -52,7 +54,8 @@ target_compile_definitions(vleo_fw PRIVATE FW_VERSION="${FW_VERSION}" FW_BUILD_I
 set_source_files_properties(${FW_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-Wall;-Wextra;-Werror;-Wconversion;-Wshadow")
 
-target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_i2c hardware_irq hardware_sync hardware_uart)
+target_link_libraries(vleo_fw PRIVATE pico_stdlib hardware_clocks hardware_gpio hardware_i2c
+    hardware_irq hardware_spi hardware_sync hardware_uart)
 
 # Keep the dependency on the RP2040 boot ROM as small as possible: use the
 # compiler's (libgcc/newlib) floating point, memcpy/memset and bit operations
