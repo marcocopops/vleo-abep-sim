@@ -9,6 +9,7 @@ import { OrbitModel } from './physics/model';
 import { SimClock } from './physics/sim-clock';
 import { ConsolePanel } from './ui/console';
 import { HkPanel } from './ui/hk-panel';
+import { OrbitView } from './ui/orbit-view';
 import { PhysicsPanel } from './ui/physics-panel';
 
 function $(id: string): HTMLElement {
@@ -19,6 +20,7 @@ function $(id: string): HTMLElement {
 
 const consolePanel = new ConsolePanel($('link-console'));
 const hkPanel = new HkPanel($('hk'));
+const orbitView = new OrbitView($('orbit') as HTMLCanvasElement);
 const physicsPanel = new PhysicsPanel($('physics'));
 const statsEl = $('stats');
 const runBtn = $('run') as HTMLButtonElement;
@@ -139,6 +141,7 @@ $('restart-orbit').onclick = () => {
 
 /** Redraw what follows the physics. The physics itself advances on the 'time' messages. */
 function render(): void {
+  orbitView.draw(model);
   physicsPanel.update(model);
   requestAnimationFrame(render);
 }

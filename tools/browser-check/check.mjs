@@ -17,6 +17,24 @@ const PANELS_JS = `JSON.stringify(Object.fromEntries(['hk', 'physics'].map((id) 
   [id, Object.fromEntries(Array.from(document.querySelectorAll('#' + id + ' dt'),
     (dt) => [dt.textContent, dt.nextElementSibling.textContent]))])))`;
 
+// Number of canvas pixels close to a colour: what must be visible in the drawings.
+const DRAWN = [
+  { what: 'Earth', canvas: '#orbit', rgb: [0x2b, 0x6c, 0xb0] },
+  { what: 'satellite', canvas: '#orbit', rgb: [0xe6, 0xed, 0xf3] },
+  { what: 'current orbit', canvas: '#orbit', rgb: [0x33, 0x8c, 0xed] },
+];
+const MIN_PIXELS = 20;
+const pixelsJs = ({ canvas, rgb }) => `(() => {
+  const c = document.querySelector('${canvas}');
+  if (!c) return 0;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] > 200 && ${rgb.map((v, k) => `Math.abs(d[i + ${k}] - ${v}) <= 16`).join(' && ')}) n++;
+  }
+  return n;
+})()`;
+
 const LATER_WAIT_MS = 8000; // enough of an orbit (about 59 s) for the density to change clearly
 const PAUSE_SETTLE_MS = 500; // messages sent before the pause have arrived
 const PAUSE_WAIT_MS = 1000;
@@ -38,6 +56,8 @@ export async function collect(evaluate) {
   await sleep(LATER_WAIT_MS);
   const later = await panels();
   const stats = await evaluate("document.getElementById('stats').textContent");
+  const pixels = [];
+  for (const item of DRAWN) pixels.push(await evaluate(pixelsJs(item)));
 
   await click('run'); // pause
   await sleep(PAUSE_SETTLE_MS);
@@ -56,7 +76,7 @@ export async function collect(evaluate) {
   await click('bench');
   await sleep(BENCH_WAIT_MS);
   const bench = (await evaluate(CONSOLE_JS)).split('\n').find((l) => l.includes('benchmark:')) ?? '';
-  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, stats, bench };
+  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, pixels, stats, bench };
 }
 
 /** Known, documented console messages that are not failures (docs/emulator-support.md). */
@@ -71,7 +91,7 @@ const EXPECTED_LOGS = [
 
 /** Judge the collected result. Returns a list of failure messages (empty = pass). */
 export function verdict(result, logs) {
-  const { link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, stats, bench } = result;
+  const { link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, pixels, stats, bench } = result;
   const hkBefore = before.hk;
   const failures = [];
   const lines = link.split('\n');
@@ -128,6 +148,10 @@ export function verdict(result, logs) {
     failures.push(`uptime ${uptime(afterReset)} -> ${uptime(afterRestart)} s: Restart orbit must not reset the firmware`);
   }
 
+  DRAWN.forEach(({ what, canvas }, i) => {
+    if (!(pixels[i] >= MIN_PIXELS)) failures.push(`${what} not visible in ${canvas} (${pixels[i]} pixels)`);
+  });
+
   const ratio = /([\d.]+)× real time/.exec(stats);
   if (!ratio) failures.push(`cannot read real-time ratio from stats: "${stats}"`);
   else if (Math.abs(Number(ratio[1]) - 1) > 0.1) failures.push(`real-time ratio ${ratio[1]}, expected 1.00 ± 0.10`);
@@ -148,6 +172,7 @@ export function report(result, logs, failures) {
   console.log(`stats: ${result.stats}`);
   console.log(`bench: ${result.bench}`);
   console.log(`HK:    ${JSON.stringify(result.hkAfter)}`);
+  console.log(`drawn: ${DRAWN.map(({ what }, i) => `${what} ${result.pixels[i]} px`).join(', ')}`);
   for (const step of ['before', 'later', 'paused', 'stillPaused', 'afterReset', 'afterRestart']) {
     const { hk, physics } = result[step];
     console.log(
