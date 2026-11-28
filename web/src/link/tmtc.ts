@@ -20,8 +20,18 @@ export const FAILURE_NAMES: Record<number, string> = {
   8: 'BAD_TYPE',
 };
 
-export const EVENT = { BOOT: 0x0001, MODE_CHANGED: 0x0002, LINK_ERRORS: 0x0003, LOG: 0x00f0 } as const;
-const EVENT_NAMES: Record<number, string> = { 1: 'BOOT', 2: 'MODE_CHANGED', 3: 'LINK_ERRORS', 0xf0: 'LOG' };
+export const EVENT = { BOOT: 0x0001, MODE_CHANGED: 0x0002, LINK_ERRORS: 0x0003, LOG: 0x00f0, DENS_INIT_FAILED: 0x0100 } as const;
+const EVENT_NAMES: Record<number, string> = {
+  1: 'BOOT',
+  2: 'MODE_CHANGED',
+  3: 'LINK_ERRORS',
+  0xf0: 'LOG',
+  0x100: 'DENS_INIT_FAILED',
+};
+
+/** DENS-01 status codes (docs/devices/dens01.md §5). */
+export const DENS_STATUS_NAMES = ['OK', 'NOT_READY', 'NACK', 'TIMEOUT', 'BAD_ID', 'FAULT', 'OUT_OF_RANGE'] as const;
+export const DENS_STATUS = { OK: 0, NOT_READY: 1, NACK: 2, TIMEOUT: 3, BAD_ID: 4, FAULT: 5, OUT_OF_RANGE: 6 } as const;
 const SEVERITY = ['', 'info', 'low', 'medium', 'high'];
 const MODE_CAUSES = ['TC', 'FDIR', 'boot'];
 
@@ -37,6 +47,11 @@ export interface Housekeeping {
   linkCrcErrors: number;
   eventsSent: number;
   eventsDropped: number;
+  // Added at M2 (ICD v0.4): null in a 20-byte report from older firmware.
+  /** Last valid density, pg/m³ (1e-15 kg/m³); 0 if there has been none since boot. */
+  density: number | null;
+  densStatus: number | null;
+  densReadFailures: number | null;
 }
 
 export type Tm =
@@ -72,6 +87,7 @@ export function decodeTm(p: DecodedPacket): Tm {
       break;
     case SVC.HOUSEKEEPING:
       if (p.subtype === 25 && d.length >= 20 && d[0] === 1) {
+        const m2 = d.length >= 28;
         return {
           kind: 'hk',
           sid: d[0],
@@ -83,6 +99,9 @@ export function decodeTm(p: DecodedPacket): Tm {
           linkCrcErrors: u16(d, 14),
           eventsSent: u16(d, 16),
           eventsDropped: u16(d, 18),
+          density: m2 ? u32(d, 20) : null,
+          densStatus: m2 ? d[24] : null,
+          densReadFailures: m2 ? u16(d, 26) : null,
         };
       }
       break;
@@ -107,6 +126,7 @@ export function decodeTm(p: DecodedPacket): Tm {
 
 const modeName = (m: number): string => MODE_NAMES[m] ?? `mode ${m}`;
 const hex = (n: number, w = 4): string => `0x${n.toString(16).toUpperCase().padStart(w, '0')}`;
+export const densStatusName = (s: number): string => DENS_STATUS_NAMES[s] ?? `status ${s}`;
 const ascii = (b: Uint8Array): string => String.fromCharCode(...b.filter((c) => c !== 0));
 
 export function describeEvent(id: number, aux: Uint8Array): string {
@@ -118,6 +138,8 @@ export function describeEvent(id: number, aux: Uint8Array): string {
       return `${name} ${modeName(aux[0])} → ${modeName(aux[1])} (${MODE_CAUSES[aux[2]] ?? aux[2]})`;
     case EVENT.LINK_ERRORS:
       return `${name} ${u16(aux, 0)} discarded frame(s), ${u16(aux, 2)} CRC error(s)`;
+    case EVENT.DENS_INIT_FAILED:
+      return `${name} ${densStatusName(aux[0])}, expected ID ${hex(aux[1], 2)}, received ${hex(aux[2], 2)}`;
     case EVENT.LOG:
       return `${name} "${ascii(aux)}"`;
     default:

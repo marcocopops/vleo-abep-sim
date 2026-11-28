@@ -99,6 +99,7 @@ describe('services', () => {
     expect(decodeTm(r.packet)).toEqual({
       kind: 'hk', sid: 1, mode: 1, uptimeS: 42, tcAccepted: 3, tcRejected: 1, tcDiscarded: 2,
       linkCrcErrors: 1, eventsSent: 4, eventsDropped: 0,
+      density: null, densStatus: null, densReadFailures: null, // M2 fields need 28 bytes
     });
     expect(describeTm(r.packet)).toContain('HK SAFE up 42 s');
   });

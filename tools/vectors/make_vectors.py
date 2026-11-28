@@ -158,6 +158,8 @@ def cobs_vectors():
 def packet_vectors():
     hk_sid1 = bytes([1, 1, 0, 0]) + (42).to_bytes(4, "big") + \
         b"".join(x.to_bytes(2, "big") for x in (3, 1, 2, 1, 4, 0))
+    # M2 (ICD v0.4): density 200000 pg/m3, status 6 (OUT_OF_RANGE), reserved, 258 failed reads.
+    hk_sid1_m2 = hk_sid1 + (200000).to_bytes(4, "big") + bytes([6, 0]) + (258).to_bytes(2, "big")
     v = [
         ("pkt-tc-ping", "ICD §10", dict(ptype="TC", apid=APID_OBSW, seq=0, service=17, subtype=1, data=b"")),
         ("pkt-tm-accept-ping", "ICD §10", dict(ptype="TM", apid=APID_OBSW, seq=0, service=1, subtype=1,
@@ -174,6 +176,8 @@ def packet_vectors():
                                           data=bytes.fromhex("1810C00A00070001"), time_ms=0x01020304)),
         ("pkt-tm-hk-sid1", "ICD §7.2 layout", dict(ptype="TM", apid=APID_OBSW, seq=3, service=3, subtype=25,
                                                    data=hk_sid1, time_ms=42000)),
+        ("pkt-tm-hk-sid1-m2", "ICD §7.2 layout, M2 fields", dict(
+            ptype="TM", apid=APID_OBSW, seq=4, service=3, subtype=25, data=hk_sid1_m2, time_ms=42000)),
         ("pkt-tm-event-boot", "ICD §7.3", dict(ptype="TM", apid=APID_OBSW, seq=0, service=5, subtype=1,
                                                data=bytes.fromhex("000100") + b"v0.1-test".ljust(16, b"\x00"),
                                                time_ms=0)),

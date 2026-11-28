@@ -123,6 +123,22 @@
       "source": "ICD \u00a77.2 layout"
     },
     {
+      "id": "pkt-tm-hk-sid1-m2",
+      "kind": "packet",
+      "fields": {
+        "type": "TM",
+        "apid": 16,
+        "seq_count": 4,
+        "service": 3,
+        "subtype": 25,
+        "data": "010100000000002A00030001000200010004000000030D4006000102",
+        "time_ms": 42000
+      },
+      "packet": "0810C004002303190000A410010100000000002A00030001000200010004000000030D40060001029B89",
+      "frame": "050810C004042303190105A410010101010101022A02030201020202010204010105030D40060501029B8900",
+      "source": "ICD \u00a77.2 layout, M2 fields"
+    },
+    {
       "id": "pkt-tm-event-boot",
       "kind": "packet",
       "fields": {
