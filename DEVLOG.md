@@ -1,5 +1,104 @@
 # DEVLOG
 
+## 2026-11-28: M1 Ground link
+
+Branch `m1-ground-link`, not pushed.
+
+### Done
+- **Docs:**
+  - `docs/icd-tmtc.md` drafted. v0.2 has the §11 defaults and the requirements review
+    accepted by Marc-Antoine. v0.3 adds §13, the clarifications from implementation,
+    awaiting approval.
+  - `docs/requirements.md` v0.2: the eight agreed rewordings, plus the new REQ-QUA-004.
+  - `docs/verification.md`: maps every M1 REQ to its tests.
+  - ADR 0002 (COBS framing).
+- **Firmware:**
+  - Layered as `services/` (CRC-16, COBS, deframer, packet codec, ring buffer),
+    `app/` (obsw, tc_dispatch, mode, tm, hk, events, params) and `hal/` (interrupt-driven
+    UART0, 100 ms timer tick, IRQ masking + WFI).
+  - Size: 15.9 KB text and 3.4 KB bss, with no allocator linked (checked with `nm`).
+- **Host tests (Unity v2.7.0, pinned in the image):** 12 executables, built with the
+  strict flags plus AddressSanitizer and UBSan, without the Pico SDK.
+- **Golden vectors:**
+  - 52 vectors in `shared/vectors/`, produced by an independent Python generator that is
+    anchored to the CRC check value and Wikipedia's 11 COBS examples.
+  - Both the C and the TS suites check all of them, and `make vectors-check` proves it
+    (REQ-QUA-004).
+  - A deliberate mutation of the COBS encoder (adding the non-canonical trailing `01`)
+    was caught only by the vectors, which is the point of having them.
+- **Web:**
+  - TS codec in `web/src/link/` that mirrors the C code step by step.
+  - `Machine.uartRx()` feeds bytes at 115200 baud, because rp2040js silently drops bytes
+    on RX FIFO overflow.
+  - Decoded link console, housekeeping panel, and TC buttons (Ping, SAFE, NOMINAL, Get
+    params, corrupted frame).
+- **System tests (Vitest, real firmware in rp2040js):** REQ-LINK-001…006 and REQ-MOD-001/002/004.
+  Worst-case ping delay is 54 µs, against a 100 ms limit.
+- **`make browser-check`:** PASS in headless Chrome 156 and Firefox 158. A Ping is answered
+  in the browser, and HK shows SAFE at 1.00× real time.
+- `make check`: exit 0. 12/12 host test executables, 78/78 Vitest tests, all 52 vectors checked by both
+  suites, web build OK, zero compiler warnings. The only warning is the known TinyUSB CMake configure
+  message (see M0).
+
+### Decisions
+- Unknown APIDs are discarded silently, not rejected. This follows REQ-LINK-002, and
+  suits a shared link with several nodes later.
+- Separate counters `tc_rejected` (TM(1,2) sent) and `tc_discarded` (frames dropped), as
+  agreed in the review.
+- `HK_PERIOD_MS` must be a multiple of the 100 ms tick (ICD §13 item 3). Otherwise
+  REQ-LINK-004's ±10 % cannot hold.
+- Unity is pinned by tag and commit hash, not by tarball checksum, because GitHub
+  archives are not byte-stable.
+- `first-light.test.ts`: the M0 banner test was replaced, as agreed in the M1 plan (the
+  behaviour it checked was retired). The ROM usage, tracer and benchmark tests are unchanged.
+- One system test (REQ-MOD-002) was corrected, not weakened. It assumed nothing could
+  arrive between a TC and its reply, but periodic HK legitimately can, so the order is now
+  checked among the non-HK TMs.
+
+### Concepts introduced (for interview prep)
+- **COBS:** each run of non-zero bytes becomes a code byte (1 + run length) followed by
+  the run, and the `0x00` that ended the run is implied. With no `0x00` left inside, `0x00`
+  can mark frame ends, and a receiver resynchronises at the next one.
+- **CRC residue:** running the CRC over a packet *including* its own CRC gives 0 if the
+  packet is intact. The receiver needs no separate compare.
+- **Big-endian serialisation with shifts** (`p[0] = v >> 8`), never by casting a struct
+  onto the buffer. That avoids padding, alignment and host endianness issues, and the C
+  and TS code read the same way.
+- **ISR ↔ main loop handoff:** an SPSC ring buffer where each side writes only its own
+  index. `volatile` makes the compiler re-read the other side's index. The storage is
+  `volatile` too, because C only orders volatile accesses among themselves.
+- **UART interrupts:**
+  - The PL011 raises RX at a FIFO level, and RX-timeout once the line has been idle for 32
+    bit times. Both are needed to get the last bytes of a frame.
+  - TX is enabled only while bytes are queued.
+- **Sleeping without losing a wake-up:** mask interrupts, check for work, `WFI`, unmask.
+  A pending interrupt still ends WFI even when masked, and its handler runs at unmask.
+  Without the mask, an interrupt between the check and the WFI could leave the core asleep
+  with work waiting.
+- **Fixed-rate timer:** `add_repeating_timer_ms` with a *negative* delay measures from
+  start to start, so the tick does not drift by the callback's duration.
+- **Sequence counters:** the TM count is per APID, 14 bits, and wraps. It is incremented
+  only when a TM is actually queued, so gaps seen on the ground are real losses.
+- **Sanitizers in host tests:** ASan and UBSan turn silent out-of-bounds accesses and
+  undefined behaviour into test failures. That is cheap on the host and impossible on the MCU.
+
+### Open issues
+- **Owner approval needed:** ICD v0.3 §13 (six clarifications made during implementation).
+- New rp2040js gaps, recorded in `docs/emulator-support.md`:
+  - UARTIFLS (0x34) is not implemented. It causes three warnings, which are whitelisted
+    exactly in the browser check.
+  - The TX interrupt is always asserted while unmasked.
+  - WFI with PRIMASK set enters the handler at once. That is harmless for our idiom.
+- UART TX serialisation is not modelled by rp2040js, so measured TM latencies exclude
+  about 87 µs per byte. Noted in the system tests.
+- Reset cause is always 0 (unknown) until M9.
+- Carried over from M0: the `bootromB1` replacement (blocks M6), the project license,
+  newlib notices, and a test on a real Pico.
+
+### Next step
+M2: the DENS-01 virtual I2C device, its C driver and `docs/devices/dens01.md` (Marc-Antoine
+owns the device doc; Claude can draft it). Add the density to HK SID 1 (append-only, ICD §7.1).
+
 ## 2026-11-28: M0 Toolchain & first light
 
 ### Done

@@ -1,8 +1,7 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 plan.** The tests below do not exist yet. They will be written with
-these names, and each one cites its ID.
+Status: **M1 implemented.** All tests below exist and pass (`make check`).
 
 ## Tagging convention
 
@@ -20,35 +19,39 @@ these names, and each one cites its ID.
 
 ## M1: ground link and modes
 
-| Requirement | Level | Test (file: name) | What it checks |
+Files: C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests are in
+`web/tests/link-system.test.ts`, and the ID is the start of each test title.
+
+| Requirement | Level | Tests | What they check |
 |---|---|---|---|
-| REQ-LINK-001 | U | `test_crc16.c`: `test_REQ_LINK_001_crc_check_value` | CRC-16/CCITT-FALSE of `"123456789"` = `0x29B1`; the residue over packet+CRC is 0 |
-| | U | `test_cobs.c`: `test_REQ_LINK_001_cobs_roundtrip` | Empty input, no zeros, all zeros, 254/255-byte runs, 256-byte maximum |
-| | U | `test_packet.c`: `test_REQ_LINK_001_header_fields` | Primary and secondary header encoding, big-endian, length = data field − 1 |
-| | U+TS | golden vectors (see REQ-QUA-004) | |
-| | S | `link-system.test.ts`: `REQ-LINK-001: firmware speaks only framed packets on UART0` | Every byte from boot to 5 s parses as a valid frame (no stray ASCII) |
-| REQ-LINK-002 | U | `test_tc_rx.c`: `test_REQ_LINK_002_bad_cobs_discarded`, `…_bad_crc_discarded`, `…_bad_length_discarded`, `…_unknown_apid_discarded`, `…_oversize_frame_discarded` | No handler is called, no TM is queued, the discard counter goes up by 1 |
-| | S | `link-system.test.ts`: `REQ-LINK-002: corrupted frames get no reply and are counted` | Each corruption → no TM(1,x) within 500 ms; the next HK shows the counter +1; a valid ping right after still works (resync) |
-| REQ-LINK-003 | S | `link-system.test.ts`: `REQ-LINK-003: ping answered within PING_MAX_DELAY` | 20 pings at random phases relative to the 10 Hz tick; worst case < 100 ms, measured from TC delimiter in to TM(17,2) delimiter out |
-| REQ-LINK-004 | U | `test_hk.c`: `test_REQ_LINK_004_hk_sid1_layout` | SID 1 fields and offsets match ICD §7.2 |
-| | S | `link-system.test.ts`: `REQ-LINK-004: housekeeping every HK_PERIOD` | 30 consecutive TM(3,25): every interval within 1 s ± 10 %; mode, uptime and both counters present and consistent with the TCs sent |
-| REQ-LINK-005 | U | `test_tm_tx.c`: `test_REQ_LINK_005_seq_count_wraps` | 16 385 TM packets: +1 each time, `0x3FFF` → 0 |
-| | S | `link-system.test.ts`: `REQ-LINK-005: TM sequence count has no gaps` | All TM over a 10 s run, mixed HK/events/replies: +1 each time, starting at 0 after boot |
-| REQ-LINK-006 | U | `test_tc_dispatch.c`: `test_REQ_LINK_006_accept_report_echoes_seq`, `…_reject_report_echoes_seq` | TM(1,1)/(1,2) carry the TC packet ID and sequence control; one report per TC |
-| | S | `link-system.test.ts`: `REQ-LINK-006: every valid TC gets exactly one report` | Valid ping, unknown service, unknown subtype, bad app-data length; each gets exactly one report with the right sequence count and failure code |
-| REQ-MOD-001 | U | `test_mode.c`: `test_REQ_MOD_001_boot_goes_to_safe` | BOOT → SAFE without any TC |
-| | S | `link-system.test.ts`: `REQ-MOD-001: boot event then SAFE` | First TM after reset is event `BOOT` with a reset-cause field; first HK reports SAFE. Reset cause = power-on/unknown at M1 (see the note in requirements) |
-| REQ-MOD-002 | U | `test_mode.c`: `test_REQ_MOD_002_safe_to_nominal_only_by_tc` | No transition after 1000 ticks without TC; transition on accepted TC(128,1) |
-| | S | `link-system.test.ts`: `REQ-MOD-002: NOMINAL only after mode TC` | Mode stays SAFE for 10 s; after TC(128,1) NOMINAL: TM(1,1), `MODE_CHANGED`, next HK shows NOMINAL |
+| REQ-LINK-001 | U | `test_crc16.c`: `test_REQ_LINK_001_crc_check_value`, `…_crc_residue_is_zero` · `test_cobs.c`: `test_REQ_LINK_001_cobs_roundtrip` · `test_packet.c`: `test_REQ_LINK_001_header_fields` · `link/codec.test.ts` (4 tests) | CRC check value `0x29B1` and zero residue; COBS round trip for 0–600 bytes (all zeros, no zeros, mixed), no `0x00` in the output; header layout, big-endian, length = data field − 1 |
+| | S | `REQ-LINK-001: firmware speaks only framed packets on UART0` | Every byte from boot to 5 s belongs to a valid TM frame on APID `0x010`, and no bytes follow the last delimiter |
+| REQ-LINK-002 | U | `test_tc_rx.c`: `test_REQ_LINK_002_bad_cobs_discarded`, `…_bad_crc_discarded`, `…_bad_length_discarded`, `…_unknown_apid_discarded`, `…_oversize_frame_discarded`, `…_discarded_mode_tc_not_executed` · `test_packet.c`: `…_decode_error_classes`, `…_frame_apid_and_cobs` · `test_cobs.c`: `…_cobs_decode_errors` · `test_deframer.c`: `…_oversize_frame_discarded_then_resync` · `link/codec.test.ts` (3 tests) | No TM(1,x) reply and no execution; `tc_discarded` goes up by 1 (`link_crc_errors` too for CRC); a `LINK_ERRORS` event is sent; a valid ping right after is answered (resync) |
+| | S | `REQ-LINK-002: corrupted frames get no reply and are counted` | Five corruptions (COBS, CRC, length, APID, oversize): no TM(1,x) within 500 ms, next HK shows the counter +1, the ping after each is answered |
+| REQ-LINK-003 | S | `REQ-LINK-003: ping answered within PING_MAX_DELAY` | 20 pings at pseudo-random phases. Delay from the last TC byte received to the TM(17,2) delimiter. Measured worst case: **54 µs**. TX serialisation is not modelled by rp2040js; on a real Pico it adds about 3 ms |
+| REQ-LINK-004 | U | `test_hk.c`: `test_REQ_LINK_004_hk_sid1_layout` | SID 1 fields at the ICD §7.2 offsets |
+| | S | `REQ-LINK-004: housekeeping every HK_PERIOD, with mode, uptime and counters` | 30 consecutive intervals, each 1 s ± 10 %; mode, uptime = ⌊time/1000⌋, and the accepted (2), rejected (1) and discarded (1) counters match the TCs sent |
+| REQ-LINK-005 | U | `test_tm_tx.c`: `test_REQ_LINK_005_seq_count_wraps`, `…_no_gap_when_tx_full` | 16 385 TM: +1 each, `0x3FFF` → 0; a TM refused by a full TX queue does not use a count |
+| | S | `REQ-LINK-005: TM sequence count starts at 0 and has no gaps` | All TM over 10 s (HK, events, replies) are numbered 0, 1, 2… |
+| REQ-LINK-006 | U | `test_tc_dispatch.c`: `test_REQ_LINK_006_accept_report_echoes_seq`, `…_reject_report_echoes_seq` | Exactly one TM(1,1)/(1,2) per TC, echoing the packet ID and sequence control; nine failure cases with code and failure data |
+| | S | `REQ-LINK-006: every valid TC gets exactly one report with its sequence count` | Ping, unknown service, unknown subtype, bad length, read-only parameter |
+| REQ-MOD-001 | U | `test_mode.c`: `test_REQ_MOD_001_boot_goes_to_safe` | BOOT → SAFE with `MODE_CHANGED` (cause boot) |
+| | S | `REQ-MOD-001: boot event, then a first housekeeping report in SAFE` | TM order: `BOOT` (reset cause 0 = unknown, see requirements note), `MODE_CHANGED`, HK in SAFE |
+| REQ-MOD-002 | U | `test_mode.c`: `test_REQ_MOD_002_safe_to_nominal_only_by_tc` | SAFE through 1000 ticks without a TC; NOMINAL after an accepted TC(128,1) |
+| | S | `REQ-MOD-002: NOMINAL only after an accepted mode TC` | SAFE for 10 s; then TM(1,1), `MODE_CHANGED` SAFE → NOMINAL (cause TC), HK NOMINAL |
 | REQ-MOD-003 | — | — | **M4** (no PPU before M4). Not verified at M1 |
-| REQ-MOD-004 | U | `test_mode.c`: `test_REQ_MOD_004_transition_table` | Every (current, requested) pair is checked against the transition table (ICD §8.3) |
-| | S | `link-system.test.ts`: `REQ-MOD-004: forbidden mode TC rejected` | Request BOOT, LOW_POWER, and an out-of-range value → TM(1,2); mode unchanged |
-| REQ-QUA-003 | T | `make fw-test` | Host build of `app/` + `services/` with no Pico SDK on the include path (the CMake host target does not add it) |
-| REQ-QUA-004 | U + TS | `test_golden_vectors.c`: `test_REQ_QUA_004_all_vectors`; `golden-vectors.test.ts`: `REQ-QUA-004: <vector id>` (one test per vector) | ICD §12, GV-1 to GV-4. Each suite writes the IDs it checked to `build/vectors-{c,ts}.txt`; `make check` diffs both lists against `shared/vectors/` |
+| REQ-MOD-004 | U | `test_mode.c`: `test_REQ_MOD_004_transition_table` | All 18 (current, requested) pairs against ICD §8.3, including the failure data |
+| | S | `REQ-MOD-004: forbidden mode TC rejected, mode unchanged` | BOOT, LOW_POWER and 7 → TM(1,2) `BAD_VALUE`, no event, still SAFE |
+| REQ-QUA-003 | T | `make fw-test` | `app/` and `services/` built with the host gcc, the strict flags and ASan/UBSan, without the Pico SDK on the include path (`fw/tests/CMakeLists.txt`) |
+| REQ-QUA-004 | U + TS | `test_golden_vectors.c`: `test_REQ_QUA_004_{crc,cobs,packet,frame_errors,stream}` · `link/golden-vectors.test.ts`: `REQ-QUA-004: <vector id>` (one test per vector) | ICD §12, GV-1 to GV-4, on 52 vectors. `make vectors-check` checks that the committed vectors match `tools/vectors/make_vectors.py`, and that `build/vectors-{c,ts}.txt` both equal the set of vector IDs |
+
+Not tied to a requirement, but tested: deframer FR-1, ring buffer wrap, event queue
+overflow and the `LINK_ERRORS` rate limit, parameter get/set all-or-nothing, `BAD_TYPE`,
+TM(1,1) before `MODE_CHANGED`, and the HK period parameter (system test `ICD §8.2`).
 
 ### How the C suite reads the JSON vectors
 
-The host Unity build does not parse JSON. A small Node script in `tools/`
+The host Unity build does not parse JSON. `tools/vectors/to-c-header.mjs`
 turns `shared/vectors/*.json` into a generated C header under `build/`
 before the build, and fails on any field it does not know. That way both
 suites read the same source files, and nobody copies a vector by hand.

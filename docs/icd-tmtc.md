@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v0.2.** §11 defaults and the M1 requirements review accepted by the owner (2026-11-28) |
+| Status | **v0.3, clarifications awaiting approval.** v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M1 |
@@ -63,7 +63,7 @@ A receiver that joins mid-stream, or loses bytes, resynchronises at the next
 | FR-1 | A sender may emit extra `0x00` bytes between frames (for example one before the first frame after boot). A receiver ignores empty frames. |
 | FR-2 | Maximum packet length is **256 bytes** (before COBS). Maximum frame length is therefore 256 + 2 (COBS overhead) + 1 (delimiter) = **259 bytes**. |
 | FR-3 | A receiver that accumulates more than 258 bytes without a `0x00` discards them, counts one discarded frame, then waits for the next `0x00`. |
-| FR-4 | A frame that fails COBS decoding, is shorter than the minimum packet (§4), has a packet length that disagrees with the decoded length, fails the CRC, or (TC only) carries an unknown APID (§4.4) is **discarded without being executed and without any reply**, and counted in `tc_discarded` (§7.2; CRC failures are also counted in `link_crc_errors`). Implements REQ-LINK-002. |
+| FR-4 | A frame that fails COBS decoding, decodes to more than 256 bytes, is shorter than the minimum packet (§4), has a packet length that disagrees with the decoded length, fails the CRC, has a version other than 0, a secondary header flag of 0 or sequence flags other than `0b11`, or (TC only) carries an unknown APID (§4.4) is **discarded without being executed and without any reply**, and counted in `tc_discarded` (§7.2; CRC failures are also counted in `link_crc_errors`). Implements REQ-LINK-002. |
 
 ## 4. Packet format
 
@@ -194,7 +194,7 @@ longer than one scheduler cycle.
 | 4 | `BAD_LENGTH` | received application data length |
 | 5 | `BAD_PARAM_ID` | offending parameter ID |
 | 6 | `BAD_VALUE` | offending parameter ID, or the mode value for (128,1) |
-| 7 | `NOT_ALLOWED` | current mode (§9) |
+| 7 | `NOT_ALLOWED` | current mode (§9) for (128,1); parameter ID for (20,3) |
 | 8 | `BAD_TYPE` | received type bit (a TM sent to the satellite) |
 
 ## 7. Service 3 and 5: housekeeping and events
@@ -265,6 +265,8 @@ Every parameter value is carried as **4 bytes** (`u32` or `i32` as stated in the
 table), whatever its range, so the codec needs no per-type logic.
 
 **TC(20,1) get parameters**: `u8` N (1..8), then N × `u16` parameter ID.
+N outside 1..8, or an application data length other than 1 + 2N (get) or 1 + 6N (set),
+is rejected with `BAD_LENGTH` (failure data: the received length).
 → TM(1,1), then **TM(20,2)**: `u8` N, then N × (`u16` ID, 4-byte value), in request order.
 
 **TC(20,3) set parameters**: `u8` N (1..8), then N × (`u16` ID, 4-byte value).
@@ -274,7 +276,7 @@ reads back with (20,1) if needed.
 
 | ID | Name | Type | Unit | Range | Default | Writable |
 |---|---|---|---|---|---|---|
-| `0x0001` | `HK_PERIOD_MS` | u32 | ms | 100..10000 | 1000 | yes |
+| `0x0001` | `HK_PERIOD_MS` | u32 | ms | 100..10000, multiple of 100 (the scheduler tick); a new value takes effect after the report in progress | 1000 | yes |
 | `0x0002` | `FW_BUILD_ID` | u32 | — | — | first 8 hex digits of the git commit, 0 if unknown | no (set → `NOT_ALLOWED`) |
 | `0x0100`+ | Control law and FDIR thresholds | | | | | defined at M4/M5 |
 
@@ -355,4 +357,26 @@ protocol with shared golden vectors.
 | GV-1 | For **every** vector in `shared/vectors/*.json`, the C and the TypeScript implementations shall produce the same bytes when encoding the vector's fields, and the same fields when decoding the vector's bytes. |
 | GV-2 | Vectors include **negative** cases (bad COBS, bad CRC, bad length, unknown APID, oversize frame). Both implementations shall reject each one, with the same rejection class. |
 | GV-3 | Both test suites enumerate the vector directory; neither keeps its own list. Each suite records the IDs it checked, and `make check` fails if either set differs from the directory content, or if a vector has a kind a suite does not handle. |
-| GV-4 | Vectors are never regenerated from the C or TS code under test. They are written by hand or by an independent script, and anchored to published values (CRC check value `0x29B1`, COBS examples from Cheshire & Baker, IEEE/ACM ToN 1999). |
+| GV-4 | Vectors are never regenerated from the C or TS code under test. They are written by hand or by an independent script, and anchored to published values: the CRC check value `0x29B1`, and encoding examples 1–11 of the Wikipedia article "Consistent Overhead Byte Stuffing" (the algorithm itself: Cheshire & Baker, IEEE/ACM ToN 7(2), 1999). Generator: `tools/vectors/make_vectors.py`. |
+
+## 13. Changes in v0.3 (from the M1 implementation, for owner approval)
+
+None of these changes the meaning of v0.2. They fix details that v0.2 left open.
+
+1. **FR-4** also discards packets that decode to more than 256 bytes, or that carry a
+   wrong fixed header field (version, secondary header flag, sequence flags). v0.2 did
+   not say what to do with them. Both are counted in `tc_discarded`.
+2. **Decode check order** (relevant for GV-2): COBS → decoded length ≤ 256 → at least
+   header + CRC → length field → CRC → fixed header fields → minimum length for the
+   type → APID. CRC comes before the header fields, so a corrupted header counts as a
+   CRC error.
+3. **`HK_PERIOD_MS`** must be a multiple of 100 ms, because HK is sent on the 100 ms
+   tick. Without this rule, a value like 150 ms would alternate 100/200 ms gaps and
+   break REQ-LINK-004's ±10 %. A new value applies after the current period.
+4. **`NOT_ALLOWED` failure data** for TC(20,3) is the parameter ID (v0.2 only said
+   "current mode").
+5. **(20,x) length errors:** N outside 1..8 is `BAD_LENGTH`, like any length mismatch.
+6. **GV-4 anchor:** the COBS examples come from the Wikipedia article. The Cheshire &
+   Baker paper is the algorithm reference, not the source of those examples. The
+   canonical encoder adds no `0x01` after a final full 254-byte block (Wikipedia
+   example 7).
