@@ -1,6 +1,6 @@
 # Requirements — vleo-abep-sim firmware
 
-Owner: Marc-Antoine Meunier · Status: **draft v0.2** (v0.2: M1 review, see `docs/verification.md`)
+Owner: Marc-Antoine Meunier · Status: **draft v0.3** (v0.2: M1 review; v0.3: M2 review, see `docs/verification.md`)
 
 ## Conventions
 
@@ -52,8 +52,10 @@ REQ-MOD-001: at M1 only a power-on reset is observable in the emulator; the rese
 
 | ID | Requirement | Verif. |
 |---|---|---|
-| REQ-SENS-001 | The firmware shall read DENS-01 over I2C every `CTRL_PERIOD`, as specified in `docs/devices/dens01.md`, and report the last valid value in housekeeping TM. | T |
-| REQ-SENS-002 | At boot, the firmware shall check the DENS-01 identification register; if the device does not answer or the identifier does not match, it shall remain in SAFE mode and emit an event. | T |
+| REQ-SENS-001 | After a successful identification check (REQ-SENS-002), the firmware shall read DENS-01 over I2C every `CTRL_PERIOD`, as specified in `docs/devices/dens01.md`, and report the last valid value in housekeeping TM. | T |
+| REQ-SENS-002 | At boot, the firmware shall check the DENS-01 identification register; if the device does not answer or the identifier does not match, it shall remain in SAFE mode until the next reset, rejecting any TC that requests NOMINAL mode, and emit an event. | T |
+
+Note: "valid" in REQ-SENS-001 is defined in `docs/devices/dens01.md` §5. Stuck-value detection and the switch to SAFE come with REQ-FDIR-001/002 (M5).
 
 ## Control and propulsion (PPU-01) — M4
 

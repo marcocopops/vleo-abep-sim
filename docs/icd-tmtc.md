@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v0.3, clarifications awaiting approval.** v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
+| Status | **v0.4.** The §13 clarifications (v0.3) still await owner approval. v0.4: DENS-01 additions from the approved M2 plan, listed in §14. v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M1 |
@@ -226,10 +226,14 @@ SID.
 | 14 | u16 | `link_crc_errors` | count, saturating; subset of `tc_discarded` | M1 |
 | 16 | u16 | `events_sent` | count, saturating | M1 |
 | 18 | u16 | `events_dropped` | count, saturating (rate-limited or queue full) | M1 |
-| — | | *appended at M2: DENS-01 density, sensor status* | | M2 |
+| 20 | u32 | `density` | pg/m³ (1e-15 kg/m³): last valid DENS-01 value, 0 if there has been none since boot | M2 |
+| 24 | u8 | `dens_status` | status of the latest DENS-01 check or read, codes in `docs/devices/dens01.md` §5 | M2 |
+| 25 | u8 | Reserved | 0 | M2 |
+| 26 | u16 | `dens_read_failures` | periodic reads without a valid value since boot, saturating | M2 |
 | — | | *appended at M4: PPU state, thrust command, measured thrust* | | M4 |
 
 M1 total: 20 bytes of application data, 34-byte TM packet.
+M2 total: 28 bytes of application data, 42-byte TM packet.
 
 ### 7.3 Events: TM(5,x)
 
@@ -247,7 +251,8 @@ Application data:
 | `0x0002` | `MODE_CHANGED` | 1 | `u8` from mode, `u8` to mode, `u8` cause (0 = TC, 1 = FDIR, 2 = boot sequence) |
 | `0x0003` | `LINK_ERRORS` | 2 | `u16` discarded frames, `u16` of which CRC errors, since the last `LINK_ERRORS` event |
 | `0x00F0` | `LOG` | 1 | 1 .. 64 bytes ASCII text, no terminator (debug log, replaces printf) |
-| `0x0100`–`0x01FF` | FDIR events | 3 or 4 | Defined at M2/M4/M5 |
+| `0x0100` | `DENS_INIT_FAILED` | 3 | DENS-01 boot check failed (REQ-SENS-002): `u8` status (`docs/devices/dens01.md` §5), `u8` expected identifier, `u8` received identifier (0 if none was read) |
+| `0x0101`–`0x01FF` | FDIR events | 3 or 4 | Defined at M4/M5 |
 
 **Rate limit:** `LINK_ERRORS` is sent at most once per second, aggregating the
 errors in between. Other events are queued (8 entries); when the queue is full
@@ -300,6 +305,9 @@ current mode, columns the requested mode. Transitions made by the firmware itsel
 `BAD_VALUE` means the mode can never be commanded, and `NOT_ALLOWED` that it
 cannot be commanded from the current mode. A rejected TC gets TM(1,2) and the mode
 does not change. On a change, the firmware sends TM(1,1), then event `MODE_CHANGED`.
+**Condition on SAFE → `NOMINAL`:** if the DENS-01 boot check failed (REQ-SENS-002),
+this request is rejected with `NOT_ALLOWED` until the next reset.
+
 "accepted, no change" sends TM(1,1) and no event. `LOW_POWER` becomes commandable
 at M7, when this table is revised.
 
@@ -380,3 +388,13 @@ None of these changes the meaning of v0.2. They fix details that v0.2 left open.
    Baker paper is the algorithm reference, not the source of those examples. The
    canonical encoder adds no `0x01` after a final full 254-byte block (Wikipedia
    example 7).
+
+## 14. Changes in v0.4 (M2, from the approved M2 plan)
+
+1. **§7.2:** SID 1 grows from 20 to 28 bytes. `density`, `dens_status` and
+   `dens_read_failures` are appended, as the extension rule (§7.1) requires. A ground
+   segment that knows these fields still accepts a 20-byte M1 report, and shows
+   them as unknown.
+2. **§7.3:** new event `0x0100` `DENS_INIT_FAILED`.
+3. **§8.3:** SAFE → `NOMINAL` is `NOT_ALLOWED` if the DENS-01 boot check failed.
+   Before this, a TC could enter NOMINAL without a working sensor, against REQ-SENS-002.
