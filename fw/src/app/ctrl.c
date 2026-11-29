@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 #include "app/events.h"
+#include "app/params.h"
 #include "app/tmtc_ids.h"
 #include "services/packet.h"
 
@@ -22,14 +23,15 @@ static uint16_t drag_compensation(uint32_t density)
                                             : (uint16_t)thrust_un;
 }
 
-static void check_intake(uint32_t density)
+/* The condition ends at 110 % of the limit (REQ-CTL-003). The largest limit, 1 000 000, fits. */
+static void check_intake(uint32_t density, uint32_t density_min)
 {
-    if (density >= CTRL_DENSITY_REARM) {
+    if (density >= (density_min + (density_min / 10u))) {
         s_insufficient = false;
-    } else if ((density < CTRL_DENSITY_MIN) && !s_insufficient) {
+    } else if ((density < density_min) && !s_insufficient) {
         uint8_t aux[8];
         pkt_put_u32(&aux[0], density);
-        pkt_put_u32(&aux[4], CTRL_DENSITY_MIN);
+        pkt_put_u32(&aux[4], density_min);
         (void)events_raise(SUB_EVENT_MEDIUM, EVT_INSUFFICIENT_INTAKE, aux, sizeof aux);
         s_insufficient = true;
     } else {
@@ -56,6 +58,7 @@ uint16_t ctrl_step(obsw_mode_t mode, const dens_mon_state_t *dens)
     if ((mode != MODE_NOMINAL) || (dens->status != DENS01_OK)) {
         return 0u;
     }
-    check_intake(dens->density);
-    return (dens->density < CTRL_DENSITY_MIN) ? (uint16_t)0u : drag_compensation(dens->density);
+    const uint32_t density_min = params_get(PARAM_DENSITY_MIN);
+    check_intake(dens->density, density_min);
+    return (dens->density < density_min) ? (uint16_t)0u : drag_compensation(dens->density);
 }

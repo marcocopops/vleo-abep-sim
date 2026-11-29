@@ -2,6 +2,7 @@
 #include "app/ctrl.h"
 #include "app/events.h"
 #include "app/hk.h"
+#include "app/params.h"
 #include "app/tm.h"
 #include "app/tmtc_ids.h"
 #include "fake_hal_uart.h"
@@ -39,6 +40,7 @@ void setUp(void)
     tm_init();
     hk_init();
     events_init();
+    params_init(0u);
     ctrl_init();
 }
 void tearDown(void) {}
@@ -154,6 +156,26 @@ static void test_REQ_CTL_003_leaving_nominal_ends_the_condition(void)
     TEST_ASSERT_EQUAL_size_t(1u, intake_events());
 }
 
+/* REQ-CTL-003: the limit, its 110 % and the event all follow the DENSITY_MIN parameter. */
+static void test_REQ_CTL_003_limit_is_a_parameter(void)
+{
+    params_set(PARAM_DENSITY_MIN, 250000u);
+    TEST_ASSERT_EQUAL_UINT16(0u, nominal(249999u));
+    events_flush(0u);
+    TEST_ASSERT_EQUAL_size_t(1u, cap_decode_all(tms, CAP_MAX_TM));
+    TEST_ASSERT_EQUAL_UINT32(249999u, pkt_get_u32(&tms[0].pkt.data[2]));
+    TEST_ASSERT_EQUAL_UINT32(250000u, pkt_get_u32(&tms[0].pkt.data[6]));
+    fake_uart_reset();
+
+    TEST_ASSERT_EQUAL_UINT16(3336u, nominal(250000u)); /* 3336.25 */
+    (void)nominal(274999u); /* just below 110 %: the condition has not ended */
+    (void)nominal(249999u);
+    TEST_ASSERT_EQUAL_size_t(0u, intake_events());
+    (void)nominal(275000u);
+    (void)nominal(249999u);
+    TEST_ASSERT_EQUAL_size_t(1u, intake_events());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -164,5 +186,6 @@ int main(void)
     RUN_TEST(test_REQ_CTL_003_below_the_minimum);
     RUN_TEST(test_REQ_CTL_003_event_hysteresis);
     RUN_TEST(test_REQ_CTL_003_leaving_nominal_ends_the_condition);
+    RUN_TEST(test_REQ_CTL_003_limit_is_a_parameter);
     return UNITY_END();
 }

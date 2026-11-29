@@ -21,17 +21,13 @@
 
 #define CTRL_THRUST_MAX_UN      PPU01_THRUST_MAX_UN
 
-/* pg/m3. Below it there is too little air for the thruster (dens01.md §4). */
-#define CTRL_DENSITY_MIN        20000u
-/* 110 % of it: where the INSUFFICIENT_INTAKE condition ends (REQ-CTL-003). */
-#define CTRL_DENSITY_REARM      22000u
-
 void ctrl_init(void);
 
 /*
  * Compute the thrust command (uN) for this cycle. Call it once per scheduler tick,
  * after dens_mon_tick(), so that the status OK means a reading from this cycle.
- * Raises INSUFFICIENT_INTAKE when that condition begins.
+ * Raises INSUFFICIENT_INTAKE when that condition begins. The limit is the parameter
+ * DENSITY_MIN (ICD §8.2).
  */
 uint16_t ctrl_step(obsw_mode_t mode, const dens_mon_state_t *dens);
 
