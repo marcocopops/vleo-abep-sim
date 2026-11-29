@@ -23,7 +23,18 @@ export const DIURNAL_AMPLITUDE = 0.3;
 /** Orbit angle of the density maximum, under the Sun. */
 export const DIURNAL_PEAK_RAD = 0;
 
+// Solar storm (§3.1)
+/** Density multiplier at full storm. */
+export const STORM_DENSITY_FACTOR = 2;
+/** Simulated seconds. */
+export const STORM_TIME_CONSTANT_S = 600;
+
 // Satellite (§4)
 export const MASS_KG = 20;
 export const AREA_M2 = 0.2;
 export const DRAG_COEFF = 2.2;
+
+// Intake and thruster (§9)
+export const INTAKE_EFFICIENCY = 0.4;
+export const INTAKE_AREA_M2 = 0.16;
+export const EXHAUST_SPEED_M_S = 40_000;

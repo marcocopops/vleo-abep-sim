@@ -13,6 +13,8 @@ import {
   SCALE_HEIGHT_M,
   START_ALTITUDE_M,
   STEP_S,
+  STORM_DENSITY_FACTOR,
+  STORM_TIME_CONSTANT_S,
 } from '../../src/physics/config';
 import { densityAt, OrbitModel, speedAt } from '../../src/physics/model';
 
@@ -102,6 +104,94 @@ describe('orbit', () => {
     const lost = START_ALTITUDE_M - coarse.altitudeM;
     expect(lost).toBeGreaterThan(1000);
     expect(Math.abs(coarse.altitudeM - fine.altitudeM)).toBeLessThan(lost * 1e-3);
+  });
+});
+
+describe('solar storm', () => {
+  it('§3.1: the level follows 1 − e^(−t/τ) up and e^(−t/τ) down, and density follows it', () => {
+    const m = new OrbitModel();
+    expect([m.stormLevel, m.densityKgM3]).toEqual([0, densityAt(m.altitudeM, m.angleRad)]);
+    m.storm = true;
+    expect(m.stormLevel).toBe(0); // no jump
+    for (let t = 0; t < STORM_TIME_CONSTANT_S; t += STEP_S) m.step();
+    const peak = 1 - Math.exp(-1);
+    expect(relErr(m.stormLevel, peak)).toBeLessThan(1e-9);
+    const factor = 1 + (STORM_DENSITY_FACTOR - 1) * peak;
+    expect(relErr(m.densityKgM3, factor * densityAt(m.altitudeM, m.angleRad))).toBeLessThan(1e-9);
+    m.storm = false;
+    for (let t = 0; t < STORM_TIME_CONSTANT_S; t += STEP_S) m.step();
+    expect(relErr(m.stormLevel, peak * Math.exp(-1))).toBeLessThan(1e-9);
+  });
+
+  it('§3.1: the step size does not change the level, and restart keeps the storm', () => {
+    const coarse = new OrbitModel();
+    const fine = new OrbitModel();
+    coarse.storm = fine.storm = true;
+    for (let i = 0; i < 100; i++) {
+      coarse.step(8);
+      for (let k = 0; k < 8; k++) fine.step(1);
+    }
+    expect(relErr(coarse.stormLevel, fine.stormLevel)).toBeLessThan(1e-9);
+    const level = coarse.stormLevel;
+    coarse.clog = 0.5;
+    coarse.restart();
+    expect([coarse.storm, coarse.stormLevel, coarse.clog]).toEqual([true, level, 0.5]);
+    expect(coarse.altitudeM).toBe(START_ALTITUDE_M);
+  });
+
+  it('§6: without thrust, density stays in the DENS-01 valid range until re-entry', () => {
+    const m = new OrbitModel();
+    m.storm = true;
+    let highest = 0;
+    for (let i = 0; i < 1_000_000 && !m.reentered; i++) {
+      m.step();
+      highest = Math.max(highest, m.densityPgM3);
+    }
+    expect(m.reentered).toBe(true);
+    expect(highest).toBeGreaterThan(1_700_000); // denser than without a storm
+    expect(highest).toBeLessThan(DENS01_MAX);
+    expect(highest).toBeLessThan(3_900_000); // bound: K · ρ0 · e² · 1.3
+  });
+});
+
+describe('intake', () => {
+  it('§9: a clean intake allows 1.494 times the drag at 200 km, by day, by night and in a storm', () => {
+    const m = new OrbitModel();
+    expect(m.airThrustN / m.dragN).toBeCloseTo(1.494, 3);
+    while (m.angleRad < Math.PI) {
+      m.thrustN = m.dragN;
+      m.step();
+    }
+    expect(m.airThrustN / m.dragN).toBeCloseTo(1.494, 3);
+    m.storm = true;
+    for (let i = 0; i < 5000; i++) {
+      m.thrustN = m.dragN;
+      m.step();
+    }
+    expect(m.stormLevel).toBeGreaterThan(0.99);
+    expect(m.airThrustN / m.dragN).toBeCloseTo(1.494, 3);
+  });
+
+  it('§9: a clog reduces the available thrust in proportion, but not the density', () => {
+    const m = new OrbitModel();
+    const clean = m.airThrustN;
+    const density = m.densityPgM3;
+    m.clog = 0.5;
+    expect(relErr(m.airThrustN, clean / 2)).toBeLessThan(1e-12);
+    expect(m.densityPgM3).toBe(density);
+    m.clog = 0.34; // just above the 33 % limit
+    expect(m.airThrustN).toBeLessThan(m.dragN);
+    m.clog = 0.32;
+    expect(m.airThrustN).toBeGreaterThan(m.dragN);
+    m.clog = 1;
+    expect(m.airThrustN).toBe(0);
+  });
+
+  it('§9: the ratio is 1.485 at re-entry altitude', () => {
+    const m = new OrbitModel();
+    for (let i = 0; i < 1_000_000 && !m.reentered; i++) m.step();
+    expect(m.altitudeM).toBe(REENTRY_ALTITUDE_M);
+    expect(m.airThrustN / m.dragN).toBeCloseTo(1.485, 3);
   });
 });
 

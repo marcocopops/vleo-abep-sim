@@ -20,6 +20,7 @@ function fly(mode: number) {
   let firstCommandNs: number | null = null;
   let commands = 0;
   g.env.densityPgM3 = model.densityPgM3;
+  g.env.airThrustUn = model.airThrustN * 1e6;
   g.machine.spi0.onTransaction = (t) => {
     if (t.mosi.length !== 10) return;
     commands++;
@@ -34,6 +35,7 @@ function fly(mode: number) {
     model.thrustN = g.board.ppu01.outputUn * 1e-6;
     for (let n = clock.stepsDue(1, g.nanos); n > 0; n--) model.step();
     g.env.densityPgM3 = model.densityPgM3;
+    g.env.airThrustUn = model.airThrustN * 1e6;
   };
 
   while (t < 1 * S) advance();
