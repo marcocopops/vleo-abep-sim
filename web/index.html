@@ -45,6 +45,18 @@
       </section>
     </div>
     <main class="layout">
+      <div class="main-column">
+      <section class="panel">
+        <h2>Environment and faults</h2>
+        <div id="faults"></div>
+        <p class="faults-note">
+          These controls change the simulated world and hardware, not the firmware, and they stay active
+          after <em>Reset firmware</em>. Sensor and thruster unit faults switch NOMINAL to SAFE. Once the fault ends,
+          returning to NOMINAL needs a telecommand. A clogged intake only raises an event (above about 40 %),
+          because some thrust is better than none. The firmware does not react to a storm (thrust reaches its limit on
+          the day side) or to sensor noise.
+        </p>
+      </section>
       <section class="panel console-panel">
         <h2>
           Ground link · UART0 · 115200 8N1
@@ -52,6 +64,7 @@
         </h2>
         <div id="link-console" aria-live="polite"></div>
       </section>
+      </div>
       <aside class="side">
         <section class="panel">
           <h2>Telecommands</h2>

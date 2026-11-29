@@ -9,6 +9,8 @@ export class PhysicsPanel {
   private readonly density: HTMLElement;
   private readonly drag: HTMLElement;
   private readonly thrust: HTMLElement;
+  private readonly airThrust: HTMLElement;
+  private readonly storm: HTMLElement;
   private readonly orbits: HTMLElement;
   private readonly status: HTMLElement;
 
@@ -28,6 +30,8 @@ export class PhysicsPanel {
     this.density = add('True density (kg/m³)');
     this.drag = add('Drag (mN)');
     this.thrust = add('Thrust (mN)');
+    this.airThrust = add('Thrust the air allows (mN)');
+    this.storm = add('Storm level (%)');
     this.orbits = add('Orbits');
     el.append(dl);
   }
@@ -40,6 +44,8 @@ export class PhysicsPanel {
     this.density.textContent = m.densityKgM3.toExponential(3);
     this.drag.textContent = (m.dragN * 1e3).toFixed(2);
     this.thrust.textContent = (m.thrustN * 1e3).toFixed(2);
+    this.airThrust.textContent = (m.airThrustN * 1e3).toFixed(2);
+    this.storm.textContent = (m.stormLevel * 100).toFixed(0);
     this.orbits.textContent = (m.angleRad / (2 * Math.PI)).toFixed(2);
   }
 }

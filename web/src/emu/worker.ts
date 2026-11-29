@@ -3,7 +3,7 @@
 // streams UART bytes and statistics to the main thread.
 
 import { benchmarkInterpreter } from './bench';
-import { Board, DEFAULT_ENV, type BoardEnv } from './board';
+import { Board, DEFAULT_ENV, NO_FAULTS, type BoardEnv, type BoardFaults } from './board';
 import { bootromB1 } from './bootrom';
 import { EmulatorError, Machine } from './machine';
 import type { EmuStats, MainToWorker, UartPort, WorkerToMain } from './protocol';
@@ -32,6 +32,8 @@ let machine: Machine | null = null;
 let board: Board | null = null;
 /** Device inputs. They belong to the outside world, so a firmware reset does not change them. */
 const env: BoardEnv = { ...DEFAULT_ENV };
+/** Injected faults. A firmware reset does not repair the hardware, so they are kept. */
+let faults: BoardFaults = NO_FAULTS;
 /** Goes up each time a machine is created: emulated time restarts from 0. */
 let boot = 0;
 /** Emulated time of the latest 'time' message. */
@@ -60,6 +62,7 @@ function createMachine(): void {
     onLog: (level, source, message) => post({ type: 'log', level, source, message }),
   });
   board = new Board(machine, env);
+  board.applyFaults(faults); // before the first instruction, so that the boot checks see them
   boot++;
   timePostedNs = 0;
   targetNanos = 0;
@@ -192,6 +195,13 @@ self.onmessage = (ev: MessageEvent<MainToWorker>) => {
       break;
     case 'env':
       env.densityPgM3 = ev.data.densityPgM3;
+      env.airThrustUn = ev.data.airThrustUn;
+      if (!running) postTime(0);
+      break;
+    case 'faults':
+      faults = ev.data.faults;
+      board?.applyFaults(faults);
+      if (!running) postTime(0);
       break;
     case 'reset': {
       const wasRunning = running;

@@ -9,6 +9,7 @@ import { OrbitModel, PG_PER_KG } from './physics/model';
 import { SimClock } from './physics/sim-clock';
 import { Charts } from './ui/charts';
 import { ConsolePanel } from './ui/console';
+import { CALM, describeChanges, FaultsPanel } from './ui/faults-panel';
 import { History } from './ui/history';
 import { HkPanel } from './ui/hk-panel';
 import { OrbitView } from './ui/orbit-view';
@@ -39,6 +40,18 @@ const model = new OrbitModel();
 const simClock = new SimClock();
 const history = new History();
 history.restart(model);
+
+// Neither do these conditions: a reset does not repair the hardware or stop a storm.
+const faultsPanel = new FaultsPanel(
+  $('faults'),
+  ({ storm, clog, faults }) => {
+    model.storm = storm;
+    model.clog = clog;
+    send({ type: 'faults', faults });
+    sendEnv();
+  },
+  (line) => consolePanel.notice(`simulator: ${line}`),
+);
 
 const ground = new GroundLink({
   onTm(packet, tm, frame) {
@@ -131,6 +144,10 @@ resetBtn.onclick = () => {
   consolePanel.clear();
   hkPanel.clear();
   ground.reset();
+  // The console is now empty, so show again what the firmware will find.
+  for (const line of describeChanges(CALM, faultsPanel.conditions)) {
+    consolePanel.notice(`simulator: ${line} (still active after the reset)`);
+  }
   send({ type: 'reset' });
 };
 rawBox.onchange = () => consolePanel.setRaw(rawBox.checked);
@@ -139,12 +156,15 @@ $('tc-ping').onclick = () => sendTc('ping', tcPing());
 $('tc-safe').onclick = () => sendTc('set mode SAFE', tcSetMode(MODE.SAFE));
 $('tc-nominal').onclick = () => sendTc('set mode NOMINAL', tcSetMode(MODE.NOMINAL));
 $('tc-params').onclick = () =>
-  sendTc('get HK_PERIOD_MS, FW_BUILD_ID', tcGetParams([PARAM.HK_PERIOD_MS, PARAM.FW_BUILD_ID]));
+  sendTc(`get ${Object.keys(PARAM).join(', ')}`, tcGetParams(Object.values(PARAM)));
 $('tc-corrupt').onclick = sendCorrupted;
 
-/** Give the sensor the physics density. The thrust comes back in the 'time' messages. */
+/**
+ * Give the devices the physics density and the thrust that the air allows. The actual thrust
+ * comes back in the 'time' messages.
+ */
 function sendEnv(): void {
-  send({ type: 'env', densityPgM3: model.densityPgM3 });
+  send({ type: 'env', densityPgM3: model.densityPgM3, airThrustUn: model.airThrustN * 1e6 });
 }
 
 $('restart-orbit').onclick = () => {

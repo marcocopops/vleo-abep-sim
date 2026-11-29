@@ -1,6 +1,8 @@
 // Messages between the main thread and the emulator worker.
 // Small, typed, copy-only: no shared mutable state (CLAUDE.md §3).
 
+import type { BoardFaults } from './board';
+
 export type UartPort = 0 | 1;
 
 export type MainToWorker =
@@ -12,7 +14,9 @@ export type MainToWorker =
   /** Bytes for the firmware on a UART RX line, fed at the line rate (ground -> satellite). */
   | { type: 'uartFeed'; port: UartPort; bytes: Uint8Array }
   /** Physical inputs of the virtual devices (board.ts). Kept across a reset. */
-  | { type: 'env'; densityPgM3: number }
+  | { type: 'env'; densityPgM3: number; airThrustUn: number }
+  /** Replace the injected device faults. Kept across a reset, which does not repair hardware. */
+  | { type: 'faults'; faults: BoardFaults }
   /** Run the raw interpreter benchmark (bench.ts) for about 2 s; pauses the emulator meanwhile. */
   | { type: 'bench' };
 
@@ -36,9 +40,10 @@ export type WorkerToMain =
   | { type: 'state'; running: boolean }
   /**
    * Emulated time since reset. Drives the physics (docs/physics.md §1). Sent about every
-   * 20 ms of emulated time, after the UART bytes, on pause and on reset. `boot` goes up each time a
+   * 20 ms of emulated time, after the UART bytes, on pause and on reset, and when the conditions
+   * change during a pause (the thrust may change). `boot` goes up each time a
    * machine is created, which is when `emuNs` restarts from 0. `thrustN` is PPU-01's actual
-   * output at that time (not the firmware's command). It is in this message so that thrust
+   * output at that time, with the air limit (not the firmware's command). It is in this message so that thrust
    * and time always belong to the same boot.
    */
   | { type: 'time'; boot: number; emuNs: number; thrustN: number }

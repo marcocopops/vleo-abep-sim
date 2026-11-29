@@ -1,7 +1,7 @@
 // Housekeeping panel: the latest SID 1 report (docs/icd-tmtc.md §7.2).
 
 import {
-  DENS_STATUS, densStatusName, MODE_NAMES, PPU_STATUS, ppuFaultName, ppuStatusName, type Housekeeping,
+  DENS_STATUS, densStatusName, faultNames, MODE_NAMES, PPU_STATUS, ppuFaultName, ppuStatusName, type Housekeeping,
 } from '../link/tmtc';
 
 /** The firmware reports pg/m³ (1 pg/m³ = 1e-15 kg/m³), and 0 before the first valid value. */
@@ -22,6 +22,7 @@ const FIELDS: [keyof Housekeeping, string][] = [
 
 export class HkPanel {
   private readonly modeEl: HTMLElement;
+  private readonly activeFaultsEl: HTMLElement;
   private readonly values = new Map<keyof Housekeeping, HTMLElement>();
   private readonly densityEl: HTMLElement;
   private readonly densStatusEl: HTMLElement;
@@ -45,6 +46,8 @@ export class HkPanel {
     };
     this.modeEl = add('Mode');
     this.modeEl.id = 'hk-mode';
+    this.activeFaultsEl = add('Active faults');
+    this.activeFaultsEl.id = 'hk-active-faults';
     this.densityEl = add('Density (kg/m³)');
     this.densStatusEl = add('Density sensor');
     this.densStatusEl.id = 'hk-dens-status';
@@ -63,6 +66,8 @@ export class HkPanel {
   update(hk: Housekeeping, seqCount: number): void {
     this.modeEl.textContent = MODE_NAMES[hk.mode] ?? String(hk.mode);
     this.modeEl.dataset.mode = this.modeEl.textContent;
+    this.activeFaultsEl.textContent = hk.activeFaults === null ? '–' : faultNames(hk.activeFaults);
+    this.activeFaultsEl.dataset.ok = String(hk.activeFaults === 0);
     this.densityEl.textContent = formatDensity(hk.density);
     this.densStatusEl.textContent = hk.densStatus === null ? '–' : densStatusName(hk.densStatus);
     this.densStatusEl.dataset.ok = String(hk.densStatus === DENS_STATUS.OK);
@@ -80,10 +85,11 @@ export class HkPanel {
   clear(): void {
     this.modeEl.textContent = '–';
     delete this.modeEl.dataset.mode;
+    delete this.activeFaultsEl.dataset.ok;
     delete this.densStatusEl.dataset.ok;
     delete this.ppuStatusEl.dataset.ok;
     for (const el of [
-      this.densityEl, this.densStatusEl, this.densFailuresEl,
+      this.activeFaultsEl, this.densityEl, this.densStatusEl, this.densFailuresEl,
       this.ppuStatusEl, this.ppuFaultEl, this.thrustCmdEl, this.thrustMeasEl, this.ppuErrorsEl,
     ]) {
       el.textContent = '–';

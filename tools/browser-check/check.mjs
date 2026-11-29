@@ -47,6 +47,17 @@ const RESET_WAIT_MS = 2000;
 const RESTART_WAIT_MS = 2500; // at least two housekeeping reports
 const SETTLE_MS = 2500; // a mode change, the output ramp (600 ms at most) and a new housekeeping report
 const HOLD_MS = 4000; // the same time in SAFE and in NOMINAL, to compare the altitude changes
+const FAULT_WAIT_MS = 2500; // detection, the output ramp and a new housekeeping report
+const CLEAR_WAIT_MS = 3000; // 10 good cycles and a new housekeeping report
+const STORM_WAIT_MS = 7000; // about one storm time constant (6.7 s)
+// Use a control like a person: set its value, then send the same events.
+const setControlJs = (id, value) => `(() => {
+  const el = document.getElementById('${id}');
+  if (el.type === 'checkbox') el.checked = ${value === true};
+  else el.value = '${value}';
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+})()`;
 const PLUME = { what: 'plume', canvas: '#orbit', rgb: [0xff, 0x9b, 0xf5] };
 
 /** Run the page through the whole check and return what it showed at each step. */
@@ -112,10 +123,157 @@ export async function collect(evaluate) {
     plumeSafe, plumeNominal, plumeBack,
   };
 
+  const faults = await collectFaults(evaluate, panels, click);
+
   await click('bench');
   await sleep(BENCH_WAIT_MS);
   const bench = (await evaluate(CONSOLE_JS)).split('\n').find((l) => l.includes('benchmark:')) ?? '';
-  return { ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, pixels, stats, bench };
+  return {
+    ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, faults, pixels, stats, bench,
+  };
+}
+
+/** M5: environment and faults. Each step has the panels, the plume and its own console lines. */
+async function collectFaults(evaluate, panels, click) {
+  const set = (id, value) => evaluate(setControlJs(id, value));
+  const steps = {};
+  let seen = 0;
+  const record = async (name) => {
+    const lines = (await evaluate(CONSOLE_JS)).split('\n');
+    steps[name] = { ...(await panels()), plume: await evaluate(pixelsJs(PLUME)), lines: lines.slice(seen) };
+    seen = lines.length;
+  };
+  const nominal = async () => {
+    await click('tc-nominal');
+    await sleep(SETTLE_MS);
+  };
+
+  await click('restart-orbit');
+  await nominal();
+  await record('start');
+
+  await set('clog', 60);
+  await sleep(FAULT_WAIT_MS);
+  await record('clogged');
+  await set('clog', 0);
+  await sleep(CLEAR_WAIT_MS);
+  await record('unclogged');
+
+  for (const [name, id, fault] of [
+    ['sensor', 'fault-dens01', 'nack'],
+    ['ppu', 'fault-ppu01', 'overcurrent'],
+  ]) {
+    await set(id, fault);
+    await sleep(FAULT_WAIT_MS);
+    await click('tc-nominal'); // must be rejected
+    await sleep(PING_WAIT_MS);
+    await record(`${name}Fault`);
+    await set(id, 'none');
+    await sleep(CLEAR_WAIT_MS);
+    await record(`${name}Cleared`);
+    await nominal();
+    await record(`${name}Nominal`);
+  }
+
+  await set('fault-dens01', 'nack');
+  await click('reset'); // clears the console
+  seen = 0;
+  await sleep(RESET_WAIT_MS);
+  await click('tc-nominal'); // must be rejected
+  await sleep(PING_WAIT_MS);
+  await record('bootFault');
+  await click('clear-faults');
+  await click('reset');
+  seen = 0;
+  await sleep(RESET_WAIT_MS);
+  await nominal();
+  await record('repaired');
+
+  await set('storm', true);
+  await sleep(STORM_WAIT_MS);
+  await record('storm');
+  await set('storm', false);
+  await sleep(STORM_WAIT_MS);
+  await record('calm');
+  return steps;
+}
+
+/** Judge the M5 steps. The exact checks are in web/tests/fdir-system.test.ts. */
+function faultFailures(steps) {
+  const failures = [];
+  const expect = (name, what, ok) => {
+    if (!ok) failures.push(`${name}: expected ${what}`);
+  };
+  const has = (name, re) => steps[name].lines.some((l) => re.test(l));
+  const num = (name, panel, key) => Number(steps[name][panel][key]);
+  const ratio = (name) => num(name, 'physics', 'Thrust (mN)') / num(name, 'physics', 'Drag (mN)');
+  const state = (name, mode, active) => {
+    const { hk } = steps[name];
+    expect(name, `mode ${mode}, got ${hk.Mode}`, hk.Mode === mode);
+    expect(name, `active faults "${active}", got "${hk['Active faults']}"`, hk['Active faults'] === active);
+  };
+  const thrustOff = (name) => {
+    expect(name, 'thrust 0', num(name, 'physics', 'Thrust (mN)') === 0);
+    expect(name, 'a thrust command of 0', num(name, 'hk', 'Thrust command (mN)') === 0);
+    expect(name, 'no plume', steps[name].plume === 0);
+  };
+  const compensates = (name) => {
+    expect(name, `thrust within 5 % of drag, got ${ratio(name)}`, Math.abs(ratio(name) - 1) <= 0.05);
+    expect(name, 'a plume', steps[name].plume >= MIN_PIXELS);
+  };
+  const rejected = (name) =>
+    expect(name, 'NOMINAL rejected with NOT_ALLOWED', has(name, /REJECTED TC seq \d+: NOT_ALLOWED/));
+
+  state('start', 'NOMINAL', 'none');
+  compensates('start');
+
+  state('clogged', 'NOMINAL', 'thrust shortfall');
+  expect('clogged', `thrust 50 to 70 % of drag, got ${ratio('clogged')}`, ratio('clogged') > 0.5 && ratio('clogged') < 0.7);
+  expect('clogged', 'THRUST_SHORTFALL', has('clogged', /\[medium\] THRUST_SHORTFALL/));
+  expect('clogged', 'no MODE_CHANGED', !has('clogged', /MODE_CHANGED/));
+  expect('clogged', 'a simulator notice', has('clogged', /simulator: intake 60 % clogged/));
+  state('unclogged', 'NOMINAL', 'none');
+  compensates('unclogged');
+  expect('unclogged', 'FAULT_CLEARED', has('unclogged', /FAULT_CLEARED thrust shortfall/));
+
+  for (const [name, bit, event] of [
+    ['sensor', 'density sensor', /\[high\] SENSOR_FAULT NACK, 3 failed/],
+    ['ppu', 'thruster unit', /\[high\] PPU_FAULT overcurrent/],
+  ]) {
+    state(`${name}Fault`, 'SAFE', bit);
+    thrustOff(`${name}Fault`);
+    const { lines } = steps[`${name}Fault`];
+    const fault = lines.findIndex((l) => event.test(l));
+    const change = lines.findIndex((l) => /MODE_CHANGED NOMINAL → SAFE \(FDIR\)/.test(l));
+    expect(`${name}Fault`, 'the fault event, then MODE_CHANGED', fault >= 0 && change > fault);
+    rejected(`${name}Fault`);
+    state(`${name}Cleared`, 'SAFE', 'none');
+    thrustOff(`${name}Cleared`);
+    expect(`${name}Cleared`, 'FAULT_CLEARED', has(`${name}Cleared`, new RegExp(`FAULT_CLEARED ${bit}`)));
+    state(`${name}Nominal`, 'NOMINAL', 'none');
+    compensates(`${name}Nominal`);
+  }
+  expect('ppuFault', 'the fault code in HK', steps.ppuFault.hk['Thruster fault'] === 'overcurrent');
+
+  state('bootFault', 'SAFE', 'none');
+  expect('bootFault', 'DENS_INIT_FAILED', has('bootFault', /DENS_INIT_FAILED NACK/));
+  expect('bootFault', 'a notice that the fault is still active', has('bootFault', /no answer \(NACK\) \(still active after the reset\)/));
+  rejected('bootFault');
+  state('repaired', 'NOMINAL', 'none');
+  compensates('repaired');
+  expect('repaired', 'no DENS_INIT_FAILED', !has('repaired', /INIT_FAILED/));
+
+  const density = (name) => num(name, 'physics', 'True density (kg/m³)');
+  const level = (name) => num(name, 'physics', 'Storm level (%)');
+  expect('repaired', 'storm level 0', level('repaired') === 0);
+  expect('storm', `storm level 55 to 75 %, got ${level('storm')}`, level('storm') >= 55 && level('storm') <= 75);
+  // Over this time, the day/night variation alone changes the density by less than 25 %.
+  expect('storm', 'a density at least 25 % higher', density('storm') > 1.25 * density('repaired'));
+  expect('calm', `storm level below 35 %, got ${level('calm')}`, level('calm') < 35);
+  expect('calm', 'a lower density than during the storm', density('calm') < density('storm'));
+  state('storm', 'NOMINAL', 'none');
+  state('calm', 'NOMINAL', 'none');
+  return failures;
 }
 
 /** Known, documented console messages that are not failures (docs/emulator-support.md). */
@@ -224,6 +382,8 @@ export function verdict(result, logs) {
     if (!(pixels[i] >= MIN_PIXELS)) failures.push(`${what} not visible in ${canvas} (${pixels[i]} pixels)`);
   });
 
+  failures.push(...faultFailures(result.faults));
+
   const ratio = /([\d.]+)× real time/.exec(stats);
   if (!ratio) failures.push(`cannot read real-time ratio from stats: "${stats}"`);
   else if (Math.abs(Number(ratio[1]) - 1) > 0.1) failures.push(`real-time ratio ${ratio[1]}, expected 1.00 ± 0.10`);
@@ -258,6 +418,12 @@ export function report(result, logs, failures) {
     console.log(
       `${step}: ${hk.Mode}, altitude ${physics['Altitude (km)']} km, drag ${physics['Drag (mN)']} mN, ` +
         `thrust ${physics['Thrust (mN)']} mN, PPU ${hk['Thruster unit']}`,
+    );
+  }
+  for (const [step, { hk, physics, plume }] of Object.entries(result.faults)) {
+    console.log(
+      `${step}: ${hk.Mode}, faults ${hk['Active faults']}, drag ${physics['Drag (mN)']} mN, ` +
+        `thrust ${physics['Thrust (mN)']} mN, storm ${physics['Storm level (%)']} %, plume ${plume} px`,
     );
   }
   console.log(`plume: SAFE ${loop.plumeSafe} px, NOMINAL ${loop.plumeNominal} px, back in SAFE ${loop.plumeBack} px`);
