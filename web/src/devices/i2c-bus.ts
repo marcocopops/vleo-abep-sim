@@ -49,6 +49,9 @@ export class I2cBus {
   /** The device that acknowledged its address and has not seen a STOP yet. */
   private active: I2cDevice | null = null;
   private current: I2cTransaction | null = null;
+  private hung = false;
+  /** The address phase that is waiting for the bus to stop hanging. */
+  private waiting: { address: number; read: boolean } | null = null;
 
   constructor(
     private readonly i2c: RPI2C,
@@ -89,7 +92,23 @@ export class I2cBus {
     this.devices.set(address, device);
   }
 
+  /**
+   * Hang the bus: address phases do not finish, as if a device held SCL low (endless clock
+   * stretching). When it ends, the waiting address phase finishes. Only used by tests.
+   */
+  setHung(hung: boolean): void {
+    this.hung = hung;
+    const waiting = this.waiting;
+    if (hung || !waiting) return;
+    this.waiting = null;
+    this.connect(waiting.address, waiting.read);
+  }
+
   private connect(address: number, read: boolean): void {
+    if (this.hung) {
+      this.waiting = { address, read };
+      return;
+    }
     const device = this.devices.get(address);
     const ack = device?.connect(read) ?? false;
     this.active = ack && device ? device : null;

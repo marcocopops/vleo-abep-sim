@@ -1,7 +1,7 @@
 // DENS-01 model against its datasheet (docs/devices/dens01.md; section numbers in titles).
 
 import { describe, expect, it } from 'vitest';
-import { Dens01, DENS01_FULL_SCALE, DENS01_REG } from '../../src/devices/dens01';
+import { Dens01, DENS01_FULL_SCALE, DENS01_NOISY_RATIO, DENS01_REG } from '../../src/devices/dens01';
 
 const MS = 1e6;
 
@@ -153,5 +153,67 @@ describe('DENS-01 model', () => {
     dev.faults.nack = true;
     expect(dev.connect(false)).toBe(false);
     expect(dev.connect(true)).toBe(false);
+  });
+
+  it('§6: stuck repeats the last sample, with DRDY still working, and recovers', () => {
+    const { world, dev, enable, burst } = setup();
+    enable();
+    world.nowNs = 50 * MS;
+    const { density: last } = burst();
+    dev.faults.stuck = true;
+    world.density = 400_000;
+    for (let i = 2; i <= 20; i++) {
+      world.nowNs = i * 50 * MS;
+      expect(burst()).toEqual({ status: 1, density: last });
+      expect(burst().status).toBe(0); // read: no new sample yet
+    }
+    dev.faults.stuck = false;
+    world.nowNs += 50 * MS;
+    expect(Math.abs(burst().density - 400_000)).toBeLessThanOrEqual(400);
+  });
+
+  it('§6: stuck from power-on repeats the first sample, also after standby', () => {
+    const { world, dev, enable, write, burst } = setup();
+    dev.faults.stuck = true;
+    enable();
+    world.nowNs = 50 * MS;
+    const first = burst();
+    expect(first.status).toBe(1);
+    expect(Math.abs(first.density - 200_000)).toBeLessThanOrEqual(200);
+    world.density = 400_000;
+    world.nowNs = 100 * MS;
+    expect(burst()).toEqual(first);
+    write(DENS01_REG.CTRL, 0x00);
+    enable();
+    world.nowNs = 200 * MS;
+    expect(burst()).toEqual(first);
+  });
+
+  it('§6: noisy samples use the ±20 % range, centred on the true value', () => {
+    const { world, dev, enable, burst } = setup();
+    dev.faults.noisy = true;
+    enable();
+    const values: number[] = [];
+    for (let i = 1; i <= 1000; i++) {
+      world.nowNs = i * 50 * MS;
+      values.push(burst().density / 200_000 - 1);
+    }
+    expect(Math.max(...values)).toBeLessThanOrEqual(DENS01_NOISY_RATIO);
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(-DENS01_NOISY_RATIO);
+    expect(Math.max(...values)).toBeGreaterThan(0.9 * DENS01_NOISY_RATIO);
+    expect(Math.min(...values)).toBeLessThan(-0.9 * DENS01_NOISY_RATIO);
+    // Uniform noise: the mean of 1000 samples has a standard deviation of 0.37 %.
+    expect(Math.abs(values.reduce((a, b) => a + b) / values.length)).toBeLessThan(0.015);
+  });
+
+  it('§6: out of range reads full scale', () => {
+    const { world, dev, enable, burst } = setup();
+    dev.faults.outOfRange = true;
+    enable();
+    world.nowNs = 50 * MS;
+    expect(burst()).toEqual({ status: 1, density: DENS01_FULL_SCALE });
+    dev.faults.outOfRange = false;
+    world.nowNs = 100 * MS;
+    expect(Math.abs(burst().density - 200_000)).toBeLessThanOrEqual(200);
   });
 });

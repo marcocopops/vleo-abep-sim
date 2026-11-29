@@ -18,8 +18,9 @@ const CTRL_EN = 0x01;
 const STATUS_DRDY = 0x01;
 const STATUS_FAULT = 0x02;
 const NOISE_RATIO = 0.001;
+export const DENS01_NOISY_RATIO = 0.2;
 
-/** Fault injection (§6). The page gets controls for these at M5. */
+/** Fault injection (§6). The page chooses them with Board.applyFaults(). */
 export interface Dens01Faults {
   /** Do not acknowledge the address, as if unplugged. */
   nack: boolean;
@@ -27,6 +28,12 @@ export interface Dens01Faults {
   wrongId: boolean;
   /** FAULT = 1 in STATUS. */
   faultFlag: boolean;
+  /** Every sample repeats the last one, or the first one after power-on. */
+  stuck: boolean;
+  /** Noise of ±20 % instead of ±0.1 %. */
+  noisy: boolean;
+  /** Every sample reads full scale. */
+  outOfRange: boolean;
 }
 
 /** Seeded pseudo-random numbers in [0, 1) (mulberry32), so test runs are repeatable. */
@@ -50,7 +57,9 @@ export interface Dens01Options {
 }
 
 export class Dens01 implements I2cDevice {
-  readonly faults: Dens01Faults = { nack: false, wrongId: false, faultFlag: false };
+  readonly faults: Dens01Faults = {
+    nack: false, wrongId: false, faultFlag: false, stuck: false, noisy: false, outOfRange: false,
+  };
 
   private readonly random: () => number;
   private pointer = 0;
@@ -61,6 +70,8 @@ export class Dens01 implements I2cDevice {
   /** Number of the latest sample since EN was set (0 = none yet). */
   private sampleIndex = 0;
   private sample = 0;
+  /** There has been a sample since power-on. */
+  private hasSample = false;
   private drdy = false;
   /** STATUS and DENS_H/M/L as latched when the device was last addressed for a read. */
   private latched: [number, number, number, number] = [0, 0, 0, 0];
@@ -133,11 +144,17 @@ export class Dens01 implements I2cDevice {
     const index = Math.floor((this.options.nowNs() - this.enabledAtNs) / DENS01_SAMPLE_NS);
     if (index <= this.sampleIndex) return;
     this.sampleIndex = index;
-    const density = this.options.densityPgM3();
-    const amplitude = Math.max(1, density * NOISE_RATIO);
-    const noisy = Math.round(density + (2 * this.random() - 1) * amplitude);
-    this.sample = Math.min(DENS01_FULL_SCALE, Math.max(0, noisy));
+    if (!this.faults.stuck || !this.hasSample) this.sample = this.measure();
+    this.hasSample = true;
     this.drdy = true;
+  }
+
+  private measure(): number {
+    if (this.faults.outOfRange) return DENS01_FULL_SCALE;
+    const density = this.options.densityPgM3();
+    const amplitude = Math.max(1, density * (this.faults.noisy ? DENS01_NOISY_RATIO : NOISE_RATIO));
+    const noisy = Math.round(density + (2 * this.random() - 1) * amplitude);
+    return Math.min(DENS01_FULL_SCALE, Math.max(0, noisy));
   }
 
   private latch(): void {

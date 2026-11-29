@@ -29,7 +29,7 @@ export function ppu01Crc8(bytes: ArrayLike<number>): number {
   return crc;
 }
 
-/** Fault injection (§6). The page gets controls for these at M5. */
+/** Fault injection (§6). The page chooses them with Board.applyFaults(). */
 export interface Ppu01Faults {
   /** Not connected: no reply, and commands have no effect. */
   disconnected: boolean;
@@ -42,6 +42,8 @@ export interface Ppu01Faults {
 export interface Ppu01Options {
   /** Emulated time, ns. */
   nowNs: () => number;
+  /** The most thrust that the collected air allows, µN (§3.2). Default: no limit. */
+  airThrustUn?: () => number;
 }
 
 export class Ppu01 implements SpiDevice {
@@ -49,7 +51,7 @@ export class Ppu01 implements SpiDevice {
 
   private fault = 0;
   private setpoint = 0;
-  /** Output at `updatedNs`, µN, not rounded. */
+  /** Ramped output at `updatedNs`, µN, not rounded and before the air limit. */
   private output = 0;
   private updatedNs = 0;
   /** When the command timeout expires, or null when it is not running. */
@@ -67,7 +69,7 @@ export class Ppu01 implements SpiDevice {
   /** Thrust being produced, µN (§3.2). */
   get outputUn(): number {
     this.update();
-    return this.output;
+    return this.thrust();
   }
 
   /** Start or end (0) an internal fault (§3.4). */
@@ -121,15 +123,21 @@ export class Ppu01 implements SpiDevice {
       this.setpoint = this.fault === 0 ? value : 0;
       this.deadlineNs = this.options.nowNs() + PPU01_TIMEOUT_NS;
     }
-    const meas = Math.round(this.output);
+    const thrust = this.thrust();
+    const meas = Math.round(thrust);
     const status =
-      (this.output > 0 ? PPU01_STATUS.THRUSTING : 0) |
+      (thrust > 0 ? PPU01_STATUS.THRUSTING : 0) |
       (accepted ? 0 : PPU01_STATUS.CMD_ERR) |
       (this.timedOut ? PPU01_STATUS.TIMED_OUT : 0) |
       (this.fault !== 0 ? PPU01_STATUS.FAULT : 0);
     this.setReply(5, [status, this.fault, meas >> 8, meas & 0xff]);
     // The reply to the next accepted command still shows the timeout (§2.4).
     if (accepted) this.timedOut = false;
+  }
+
+  /** The ramped output, limited by the air. */
+  private thrust(): number {
+    return Math.min(this.output, Math.max(0, this.options.airThrustUn?.() ?? Infinity));
   }
 
   /** Bring the output and the timeout up to the current time. */

@@ -7,8 +7,8 @@ const MS = 1e6;
 const { THRUSTING, CMD_ERR, TIMED_OUT, FAULT } = PPU01_STATUS;
 
 function setup() {
-  const world = { nowNs: 0 };
-  const dev = new Ppu01({ nowNs: () => world.nowNs });
+  const world = { nowNs: 0, airThrustUn: Infinity };
+  const dev = new Ppu01({ nowNs: () => world.nowNs, airThrustUn: () => world.airThrustUn });
   const frame = (...mosi: number[]): number[] => {
     dev.select();
     const miso = mosi.map((b) => dev.transfer(b));
@@ -55,6 +55,26 @@ describe('PPU-01 model', () => {
     expect(command(6000)).toEqual([0x10, 0x17, 0x70, 0xd7]);
     hold(2669, 500);
     expect(frame(0x10, 0x0a, 0x6d, 0xf6, ...filler)).toEqual([0, 0, 0, 0, 0, 0x01, 0x00, 0x0a, 0x6d, 0x55]);
+  });
+
+  it('§3.2: the air limits the thrust, MEAS and THRUSTING at once, and the ramp continues under it', () => {
+    const { world, dev, set, hold } = setup();
+    world.airThrustUn = 1500.4;
+    set(3000);
+    world.nowNs += 100 * MS;
+    expect(dev.outputUn).toBeCloseTo(1000, 6); // below the limit: only the ramp
+    set(3000);
+    world.nowNs += 100 * MS;
+    expect(dev.outputUn).toBe(1500.4);
+    expect(set(3000)).toEqual({ status: THRUSTING, fault: 0, meas: 1500 });
+    hold(3000, 200);
+    world.airThrustUn = Infinity; // the ramp reached 3000 meanwhile
+    expect(dev.outputUn).toBe(3000);
+    world.airThrustUn = 0;
+    expect(dev.outputUn).toBe(0);
+    expect(set(3000)).toEqual({ status: 0, fault: 0, meas: 0 }); // not a fault
+    world.airThrustUn = 5000; // above the output: no effect
+    expect(set(3000)).toEqual({ status: THRUSTING, fault: 0, meas: 3000 });
   });
 
   it('§2: unknown opcodes are ignored, and extra bytes read 0x00', () => {
