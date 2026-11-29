@@ -1,6 +1,6 @@
 # Requirements — vleo-abep-sim firmware
 
-Owner: Marc-Antoine Meunier · Status: **draft v0.4** (v0.2: M1 review; v0.3: M2 review; v0.4: M4 review, see `docs/verification.md`)
+Owner: Marc-Antoine Meunier · Status: **draft v0.5** (v0.2: M1 review; v0.3: M2 review; v0.4: M4 review; v0.5: M5 review, see `docs/verification.md`)
 
 ## Conventions
 
@@ -20,9 +20,13 @@ Owner: Marc-Antoine Meunier · Status: **draft v0.4** (v0.2: M1 review; v0.3: M2
 | `HK_PERIOD` | 1 s (default of the ICD parameter `HK_PERIOD_MS`) | TBC |
 | `CTRL_PERIOD` | 100 ms | TBC |
 | `PING_MAX_DELAY` | 100 ms | TBC |
-| `SENSOR_FAIL_LIMIT` | 3 consecutive failed reads | TBC |
-| `SENSOR_STUCK_LIMIT` | 50 consecutive identical raw values | TBC |
-| `DENSITY_MIN` | defined in `docs/devices/dens01.md` | TBC |
+| `SENSOR_FAIL_LIMIT` | 3 consecutive reads without a valid value (default of the ICD parameter) | TBC |
+| `SENSOR_STUCK_LIMIT` | 50 consecutive identical samples (default of the ICD parameter) | TBC |
+| `PPU_FAIL_LIMIT` | 3 consecutive failed exchanges (default of the ICD parameter) | TBC |
+| `FAULT_CLEAR_LIMIT` | 10 consecutive good cycles | TBC |
+| `SHORTFALL_RATIO` | 90 % | TBC |
+| `SHORTFALL_LIMIT` | 10 consecutive cycles | TBC |
+| `DENSITY_MIN` | defined in `docs/devices/dens01.md` (default of the ICD parameter) | TBC |
 | `THRUST_MAX` | defined in `docs/devices/ppu01.md` | TBC |
 
 ## Ground link — M1
@@ -71,9 +75,25 @@ Note: "valid" in REQ-SENS-001 is defined in `docs/devices/dens01.md` §5. Stuck-
 
 | ID | Requirement | Verif. |
 |---|---|---|
-| REQ-FDIR-001 | If `SENSOR_FAIL_LIMIT` consecutive DENS-01 reads fail (NACK or timeout), the firmware shall switch to SAFE mode and emit an event. | T |
-| REQ-FDIR-002 | The firmware shall treat a DENS-01 value as invalid if it is outside the physical range defined in `docs/devices/dens01.md` or identical for `SENSOR_STUCK_LIMIT` consecutive reads; after `SENSOR_FAIL_LIMIT` consecutive invalid values it shall switch to SAFE mode and emit an event. | T |
-| REQ-FDIR-003 | If PPU-01 reports a fault, the firmware shall switch to SAFE mode and emit an event containing the PPU fault code. | T |
+| REQ-FDIR-001 | If `SENSOR_FAIL_LIMIT` consecutive DENS-01 reads give no valid value, for any reason, the firmware shall emit a sensor fault event containing the status of the last read and, if in NOMINAL mode, switch to SAFE mode. | T |
+| REQ-FDIR-002 | The firmware shall treat a DENS-01 value as invalid if it is outside the valid range defined in `docs/devices/dens01.md`, or from the `SENSOR_STUCK_LIMIT`-th consecutive identical sample on, counted as defined in `docs/devices/dens01.md` §5. The reaction is REQ-FDIR-001. | T |
+| REQ-FDIR-003 | If a valid PPU-01 reply reports a fault, the firmware shall emit an event containing the PPU fault code and, if in NOMINAL mode, switch to SAFE mode. | T |
+| REQ-FDIR-004 | If `PPU_FAIL_LIMIT` consecutive PPU-01 exchanges end with an invalid reply or a rejected command, the firmware shall emit an event containing the status of the last exchange and, if in NOMINAL mode, switch to SAFE mode. | T |
+| REQ-FDIR-005 | A fault detected under REQ-FDIR-001, 003 or 004 shall be reported once when it starts, and shall end after `FAULT_CLEAR_LIMIT` consecutive good cycles. While one is active, the firmware shall reject any TC that requests a change from SAFE to NOMINAL mode. The end of a fault shall emit an event and shall not change the mode. Active faults shall be reported in housekeeping TM. A device that failed its boot check (REQ-SENS-002, REQ-PPU-002) is not monitored. | T |
+| REQ-FDIR-006 | In NOMINAL mode, if the thrust measured by PPU-01 is below `SHORTFALL_RATIO` of the previous cycle's command for `SHORTFALL_LIMIT` consecutive cycles, the firmware shall emit one thrust shortfall event, report the condition in housekeeping TM and stay in NOMINAL mode. The condition shall end, with an event, after `FAULT_CLEAR_LIMIT` consecutive cycles without a shortfall, or in the first control cycle outside NOMINAL mode. | T |
+
+Good cycles for REQ-FDIR-005:
+
+| Fault | Good cycle | Not counted either way |
+|---|---|---|
+| Sensor (001) | a read with a valid value | — |
+| PPU-01 fault (003) | a valid reply with `FAULT` = 0 | an invalid reply, which says nothing about the fault |
+| PPU-01 link (004) | a valid reply with the command accepted, even with `FAULT` = 1 | — |
+
+For REQ-FDIR-006, a cycle that follows a zero command has no shortfall, and a cycle with an invalid reply is
+not counted either way. The reaction is an event only: in SAFE mode thrust is zero, so the satellite would
+fall faster than with reduced thrust. Corrupted frames on the ground link are not a fault: they
+are counted and reported (REQ-LINK-002), and never change the mode.
 
 ## Software quality — all milestones
 

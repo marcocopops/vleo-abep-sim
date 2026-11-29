@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft v0.1, owner approval pending** (the M4 plan defaults it is based on were accepted on 2026-11-29) |
+| Status | **Draft v0.2, owner approval pending** (v0.1: M4 plan defaults; v0.2: thrust limited by the air, and the firmware's reaction to faults, from the M5 plan; both accepted on 2026-11-29) |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M4 |
@@ -129,8 +129,15 @@ It starts with the first accepted `SET_THRUST`.
 The output moves towards the setpoint at up to **10 µN per ms**, up or down. Going
 from 0 to `THRUST_MAX` takes 600 ms. The output can never go above `THRUST_MAX`.
 
-`MEAS` is the output rounded to 1 µN. A real unit would estimate it from its
-electrical measurements. Here it has no error or noise.
+**The air limits the thrust.** The thruster only has the air that the intake collects. The
+thrust produced is the smaller of the ramped output above and the thrust this air allows
+(`docs/physics.md` §9). The limit acts at once. The ramp continues underneath it, so thrust
+comes back at once when the air does. PPU-01 does not report this as a fault:
+only `MEAS` shows it.
+
+`MEAS` is the thrust produced, rounded to 1 µN, and `THRUSTING` also refers to the thrust
+produced. A real unit would estimate it from its electrical measurements. Here it has no error
+or noise.
 
 ### 3.3 Command timeout
 
@@ -177,6 +184,18 @@ keep their last valid values. There is no retry: the next cycle sends a fresh
 command 100 ms later. Each frame takes a fixed time because the controller generates
 the clock, so there is no bus timeout to handle (Pico SDK, `hardware_spi/spi.c`).
 
+**Reactions** (from M5):
+
+| Condition | Reaction |
+|---|---|
+| One valid reply with `FAULT` = 1 | `PPU_FAULT`, SAFE mode (REQ-FDIR-003). There is no waiting, because the reply checksum already rejects most corrupted replies |
+| `PPU_FAIL_LIMIT` (3) consecutive `BAD_CRC` or `CMD_REJECTED` | `PPU_LINK_FAULT`, SAFE mode (REQ-FDIR-004), after about 300 ms. If PPU-01 no longer receives commands, its own 500 ms timeout (§3.3) stops the thrust |
+| `MEAS` below 90 % of the **previous** command for 10 cycles, in NOMINAL | `THRUST_SHORTFALL`, no mode change (REQ-FDIR-006) |
+
+The shortfall check uses the previous command, because `MEAS` is latched before the new command
+takes effect (§2.3). The longest ramp, from 0 to 6 000 µN, gives 5 cycles below 90 %, so it
+does not reach 10.
+
 ## 6. Virtual device and fault injection
 
 The model is in `web/src/devices/ppu01.ts`. It works out its output and timeout
@@ -195,10 +214,9 @@ reads 0x00.
 | Corrupted reply | The reply's checksum is wrong, but the command is executed | M4 |
 | Internal fault | `FAULT` = 1, with a chosen `FAULT_CODE` | M4 |
 
-At M4 only the tests use these faults. The page gets its fault controls at M5, where
-the firmware's reaction is also defined (REQ-FDIR-003).
+From M5, the page can inject all of these except "Wrong ID", which only the tests use. A fault
+stays across a firmware reset: resetting the firmware does not repair the hardware.
 
 Not modelled: the electrical side, the transfer time on the bus and the CSn timing
-(rp2040js has no SPI timing), and the power used by the thruster (M7). The output
-does not depend on the air entering the intake: the clogged intake comes at M5, and
-REQ-CTL-003 (too little air) is the firmware's job.
+(rp2040js has no SPI timing), and the power used by the thruster (M7). Below `DENSITY_MIN`,
+PPU-01 would still thrust: REQ-CTL-003 (too little air) is the firmware's job.

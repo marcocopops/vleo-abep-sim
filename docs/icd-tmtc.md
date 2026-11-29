@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **v0.5.** v0.5: PPU-01 and control additions from the approved M4 plan, listed in §15. The §13 clarifications (v0.3) still await owner approval. v0.4: DENS-01 additions from the approved M2 plan, listed in §14. v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
+| Status | **v0.6.** v0.6: fault detection (FDIR) additions from the approved M5 plan, listed in §16. v0.5: PPU-01 and control additions from the approved M4 plan, listed in §15. The §13 clarifications (v0.3) still await owner approval. v0.4: DENS-01 additions from the approved M2 plan, listed in §14. v0.2: §11 defaults and the M1 requirements review accepted by the owner (2026-11-28). v0.3: details fixed during M1 implementation, listed in §13 |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M1 |
@@ -238,10 +238,14 @@ SID.
 | 34 | u16 | `thrust_meas` | µN: thrust reported by PPU-01 in the last valid reply, 0 if none since boot | M4 |
 | 36 | u16 | `ppu_errors` | exchanges with a status other than `OK` since boot, saturating | M4 |
 | 38 | u16 | Reserved | 0 | M4 |
+| 40 | u8 | `active_faults` | bit mask of the active faults (§7.4) | M5 |
+| 41 | u8 | Reserved | 0 | M5 |
+| 42 | u16 | Reserved | 0 | M5 |
 
 M1 total: 20 bytes of application data, 34-byte TM packet.
 M2 total: 28 bytes of application data, 42-byte TM packet.
 M4 total: 40 bytes of application data, 54-byte TM packet.
+M5 total: 44 bytes of application data, 58-byte TM packet.
 
 ### 7.3 Events: TM(5,x)
 
@@ -262,11 +266,32 @@ Application data:
 | `0x0100` | `DENS_INIT_FAILED` | 3 | DENS-01 boot check failed (REQ-SENS-002): `u8` status (`docs/devices/dens01.md` §5), `u8` expected identifier, `u8` received identifier (0 if none was read) |
 | `0x0101` | `PPU_INIT_FAILED` | 3 | PPU-01 boot check failed (REQ-PPU-002): `u8` status (`docs/devices/ppu01.md` §5), `u8` expected identifier, `u8` received identifier (0 if the reply checksum is wrong) |
 | `0x0102` | `INSUFFICIENT_INTAKE` | 3 | Density below `DENSITY_MIN` in NOMINAL (REQ-CTL-003): `u32` density, `u32` `DENSITY_MIN`, both in pg/m³. Sent once each time the condition begins |
-| `0x0103`–`0x01FF` | FDIR events | 3 or 4 | Defined at M5 |
+| `0x0103` | `SENSOR_FAULT` | 4 | DENS-01 fault (REQ-FDIR-001/002): `u8` status of the last read (`docs/devices/dens01.md` §5), `u8` consecutive reads without a valid value |
+| `0x0104` | `PPU_FAULT` | 4 | PPU-01 reports a fault (REQ-FDIR-003): `u8` `FAULT_CODE`, `u8` `STATUS` (`docs/devices/ppu01.md` §2.4) |
+| `0x0105` | `PPU_LINK_FAULT` | 4 | Failed PPU-01 exchanges (REQ-FDIR-004): `u8` status of the last exchange (`docs/devices/ppu01.md` §5), `u8` consecutive failures |
+| `0x0106` | `THRUST_SHORTFALL` | 3 | Thrust below the command (REQ-FDIR-006): `u16` previous cycle's command, `u16` measured thrust, both in µN |
+| `0x0107` | `FAULT_CLEARED` | 1 | A fault has ended (REQ-FDIR-005/006): `u8` its bit (§7.4) |
+| `0x0108`–`0x01FF` | Reserved for later FDIR events | | |
 
 **Rate limit:** `LINK_ERRORS` is sent at most once per second, aggregating the
 errors in between. Other events are queued (8 entries); when the queue is full
 the new event is dropped and `events_dropped` is incremented.
+
+When a fault also changes the mode, its event comes before `MODE_CHANGED` (cause 1, FDIR).
+
+### 7.4 Fault bits
+
+Used in `active_faults` (§7.2) and `FAULT_CLEARED` (§7.3). Rules: REQ-FDIR-001 to 006.
+
+| Bit | Fault | Start event | Blocks SAFE → `NOMINAL` |
+|---|---|---|---|
+| `0x01` | DENS-01 | `SENSOR_FAULT` | yes |
+| `0x02` | PPU-01 internal fault | `PPU_FAULT` | yes |
+| `0x04` | PPU-01 link | `PPU_LINK_FAULT` | yes |
+| `0x08` | Thrust shortfall | `THRUST_SHORTFALL` | no |
+
+A failed boot check sets no bit. `dens_status` or `ppu_status` shows it. If the PPU-01 fault code
+changes while its fault is active, `ppu_fault_code` shows the new code, and there is no second event.
 
 ## 8. Services 17, 20 and 128
 
@@ -293,7 +318,13 @@ reads back with (20,1) if needed.
 |---|---|---|---|---|---|---|
 | `0x0001` | `HK_PERIOD_MS` | u32 | ms | 100..10000, multiple of 100 (the scheduler tick); a new value takes effect after the report in progress | 1000 | yes |
 | `0x0002` | `FW_BUILD_ID` | u32 | — | — | first 8 hex digits of the git commit, 0 if unknown | no (set → `NOT_ALLOWED`) |
-| `0x0100`+ | Control law and FDIR thresholds | | | | | defined at M5 |
+| `0x0100` | `DENSITY_MIN` | u32 | pg/m³ | 1 000..1 000 000; the `INSUFFICIENT_INTAKE` condition ends at 110 % of it, rounded down | 20 000 | yes |
+| `0x0110` | `SENSOR_FAIL_LIMIT` | u32 | reads | 1..100 | 3 | yes |
+| `0x0111` | `SENSOR_STUCK_LIMIT` | u32 | samples | 20..1000 | 50 | yes |
+| `0x0112` | `PPU_FAIL_LIMIT` | u32 | exchanges | 1..100 | 3 | yes |
+
+A new limit applies from the next control cycle, including to a count in progress. None can be 0,
+so these parameters can delay a reaction but not turn it off.
 
 Parameters live in RAM and return to their defaults on reset (persistence and
 checksum: M9).
@@ -317,6 +348,7 @@ cannot be commanded from the current mode. A rejected TC gets TM(1,2) and the mo
 does not change. On a change, the firmware sends TM(1,1), then event `MODE_CHANGED`.
 **Condition on SAFE → `NOMINAL`:** if the DENS-01 or the PPU-01 boot check failed
 (REQ-SENS-002, REQ-PPU-002), this request is rejected with `NOT_ALLOWED` until the next reset.
+It is also rejected with `NOT_ALLOWED` while a blocking fault (§7.4) is active (REQ-FDIR-005).
 
 "accepted, no change" sends TM(1,1) and no event. `LOW_POWER` becomes commandable
 at M7, when this table is revised.
@@ -419,3 +451,14 @@ None of these changes the meaning of v0.2. They fix details that v0.2 left open.
 3. **§8.2:** the control-law values are compile-time constants at M4. Parameters from
    `0x0100` are defined at M5.
 4. **§8.3:** SAFE → `NOMINAL` is also `NOT_ALLOWED` if the PPU-01 boot check failed.
+
+## 16. Changes in v0.6 (M5, from the approved M5 plan)
+
+1. **§7.2:** SID 1 grows from 40 to 44 bytes, with `active_faults` and reserved bytes
+   appended. Shorter reports are still accepted, and the missing field is shown as unknown.
+2. **§7.3:** new events `0x0103` to `0x0107`. The range reserved for FDIR had severity 3 or 4.
+   `FAULT_CLEARED` is info (1), because it is good news.
+3. **§7.4 (new):** the fault bits, and which faults block NOMINAL.
+4. **§8.2:** four parameters, from `0x0100`. The other control and fault detection values are
+   compile-time constants.
+5. **§8.3:** SAFE → `NOMINAL` is also `NOT_ALLOWED` while a blocking fault is active.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft v0.1, owner approval pending** (the M2 plan defaults it is based on were accepted on 2026-11-28) |
+| Status | **Draft v0.2, owner approval pending** (v0.1: M2 plan defaults, accepted on 2026-11-28; v0.2: stuck-value check, new fault modes and sensor position, from the M5 plan accepted on 2026-11-29) |
 | Owner | Marc-Antoine Meunier |
 | Drafted by | Claude |
 | Applies from | M2 |
@@ -12,6 +12,9 @@ particular product. It stands for a sensor that measures the air density at the
 intake of the thruster. This document is its datasheet. The firmware driver
 (`fw/src/drivers/dens01.c`) and the virtual device (`web/src/devices/dens01.ts`)
 are both written from it.
+
+The sensor sits at the mouth of the intake, **upstream of any blockage**. A clogged intake
+therefore does not change its reading (`docs/physics.md` §9).
 
 ## 1. Bus
 
@@ -123,6 +126,26 @@ first one that fails gives the status:
 | 4 | `BAD_ID` | Wrong `WHO_AM_I` (boot check only) |
 | 5 | `FAULT` | `FAULT` = 1 |
 | 6 | `OUT_OF_RANGE` | Density outside the valid range |
+| 7 | `STUCK` | Same value for too many samples (below). Set by the density monitor, not by the driver, because it needs the previous samples |
+
+**Stuck value** (REQ-FDIR-002): the monitor counts consecutive identical samples.
+
+- Only samples that pass all the checks above are compared. The first one counts as 1.
+- A different value restarts the count at 1. An out-of-range sample resets it to 0.
+- `NOT_READY`, `NACK`, `TIMEOUT` and `FAULT` give no usable sample, so they neither add to the
+  count nor reset it. An occasional NACK therefore cannot hide a stuck sensor.
+- When the count reaches `SENSOR_STUCK_LIMIT`, that sample and the identical ones after it are
+  `STUCK`, so invalid.
+
+With the default limits (50 and 3), the 50th, 51st and 52nd identical samples are invalid, so the
+sensor fault starts at the 52nd, after about 5 s. Until the 50th, the firmware uses the
+stuck value. A healthy sensor almost never triggers this check. The worst case is at the bottom of the valid
+range, where the noise is only ±1 LSB: each sample has at most about a 50 % chance of
+repeating the previous one, so 50 in a row has a probability of about 0.5⁴⁹ ≈ 2e-15.
+
+**Sensor fault** (REQ-FDIR-001): `SENSOR_FAIL_LIMIT` consecutive reads with any status other
+than `OK`. A sensor that keeps failing less often than that (for example 2 reads out of 3) never
+triggers it, but thrust is still zero in every failed cycle (REQ-CTL-001).
 
 Bytes on the bus for one periodic read (200 000 pg/m³):
 
@@ -144,10 +167,16 @@ are repeatable.
 | NACK | The device does not acknowledge its address, as if it were unplugged | M2 |
 | Wrong ID | `WHO_AM_I` reads 0x00 | M2 |
 | Fault flag | `FAULT` = 1 | M2 |
-| Stuck value, more noise | | M5 |
+| Stuck value | Every sample repeats the last one, or the first one after power-on. `DRDY` works normally | M5 |
+| Noisy | Noise of ±20 % instead of ±0.1 % | M5 |
+| Out of range | Every sample reads full scale (0xFFFFFF), like a saturated sensor | M5 |
+| Hung bus | The device never answers when it is addressed, as if it held SCL low. Tests only | M5 |
 
-Out-of-range values need no fault mode: they come from the density input.
-The page gets its fault controls at M5. At M2 only the tests use these faults.
+The page can inject all of these except "Wrong ID" and "Hung bus", which only the tests use. A fault
+stays across a firmware reset: resetting the firmware does not repair the hardware.
+
+**The firmware does not react to noise.** The noisy values are still valid, so thrust jitters
+with them. The errors mostly average out over an orbit.
 
 Not modelled: the electrical side (pull-ups, rise times), the transfer time on the
-bus, and clock stretching.
+bus, and clock stretching, except for the hung-bus fault above.
