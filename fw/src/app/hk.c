@@ -25,7 +25,8 @@ uint16_t hk_get(hk_counter_t c)
 }
 
 size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s,
-                     const dens_mon_state_t *dens, const ppu_mon_state_t *ppu)
+                     const dens_mon_state_t *dens, const ppu_mon_state_t *ppu,
+                     uint8_t active_faults)
 {
     if (cap < HK_SID1_LEN) {
         return 0u;
@@ -52,5 +53,8 @@ size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime
     pkt_put_u16(&out[34], ppu->reply.thrust_un);
     pkt_put_u16(&out[36], ppu->errors);
     pkt_put_u16(&out[38], 0u); /* reserved */
+    out[40] = active_faults;
+    out[41] = 0u; /* reserved */
+    pkt_put_u16(&out[42], 0u); /* reserved */
     return HK_SID1_LEN;
 }

@@ -102,6 +102,7 @@ describe('services', () => {
       density: null, densStatus: null, densReadFailures: null, // M2 fields need 28 bytes
       ppuStatus: null, ppuFlags: null, ppuFaultCode: null, // M4 fields need 40 bytes
       thrustCmdUn: null, thrustMeasUn: null, ppuErrors: null,
+      activeFaults: null, // M5 field needs 44 bytes
     });
     expect(describeTm(r.packet)).toContain('HK SAFE up 42 s');
   });

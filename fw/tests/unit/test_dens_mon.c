@@ -1,9 +1,10 @@
-/* Density monitor, alone and in the whole application (REQ-SENS-001, REQ-SENS-002). */
+/* Density monitor, alone and in the whole application (REQ-SENS-001, REQ-SENS-002, REQ-FDIR-002). */
 #include "app/dens_mon.h"
 #include "app/events.h"
 #include "app/hk.h"
 #include "app/mode.h"
 #include "app/obsw.h"
+#include "app/params.h"
 #include "app/tm.h"
 #include "app/tmtc_ids.h"
 #include "fake_hal_i2c.h"
@@ -22,6 +23,7 @@ void setUp(void)
     hk_init();
     events_init();
     mode_init();
+    params_init(0u);
 }
 void tearDown(void) {}
 
@@ -158,6 +160,75 @@ static void test_REQ_SENS_002_reset_clears_the_failure(void)
     TEST_ASSERT_EQUAL_INT(MODE_NOMINAL, mode_get());
 }
 
+/* Read once, with this sample and STATUS = DRDY. Returns the final status. */
+static dens01_status_t read_sample(uint32_t density)
+{
+    fake_i2c_set_result(HAL_I2C_OK);
+    fake_i2c_set_sample(0x01u, density);
+    TEST_ASSERT_TRUE(dens_mon_tick());
+    return dens_mon_state()->status;
+}
+
+static void read_same(uint32_t n, uint32_t density, dens01_status_t expected)
+{
+    for (uint32_t i = 0u; i < n; i++) {
+        TEST_ASSERT_EQUAL_INT(expected, read_sample(density));
+    }
+}
+
+/* REQ-FDIR-002: STUCK from the 50th identical sample until a different one. */
+static void test_REQ_FDIR_002_stuck_limit_and_recovery(void)
+{
+    TEST_ASSERT_TRUE(dens_mon_init());
+    read_same(49u, 200000u, DENS01_OK);
+    TEST_ASSERT_EQUAL_UINT16(0u, dens_mon_state()->read_failures);
+    read_same(20u, 200000u, DENS01_STUCK);
+    TEST_ASSERT_EQUAL_UINT16(20u, dens_mon_state()->read_failures);
+    TEST_ASSERT_EQUAL_UINT32(200000u, dens_mon_state()->density);
+    read_same(49u, 200001u, DENS01_OK); /* 1 pg/m3 is enough, and this sample counts as the first */
+    read_same(1u, 200001u, DENS01_STUCK);
+
+    params_set(PARAM_SENSOR_STUCK_LIMIT, 1000u); /* also applies to a count in progress */
+    read_same(949u, 200001u, DENS01_OK);
+    read_same(1u, 200001u, DENS01_STUCK);
+
+    TEST_ASSERT_TRUE(dens_mon_init()); /* a new boot starts from zero */
+    read_same(1u, 200001u, DENS01_OK);
+}
+
+/* REQ-FDIR-002: reads without a usable sample neither add to the count nor reset it. */
+static void test_REQ_FDIR_002_failed_reads_do_not_change_the_count(void)
+{
+    static const hal_i2c_status_t k_errors[2] = { HAL_I2C_NACK, HAL_I2C_TIMEOUT };
+    TEST_ASSERT_TRUE(dens_mon_init());
+    read_same(40u, 200000u, DENS01_OK);
+    for (size_t i = 0u; i < 2u; i++) {
+        fake_i2c_set_result(k_errors[i]);
+        for (uint32_t k = 0u; k < 20u; k++) {
+            (void)dens_mon_tick();
+        }
+    }
+    fake_i2c_set_result(HAL_I2C_OK);
+    for (uint32_t k = 0u; k < 20u; k++) {
+        fake_i2c_set_sample(0x00u, 200000u); /* NOT_READY */
+        (void)dens_mon_tick();
+        fake_i2c_set_sample(0x03u, 200000u); /* FAULT */
+        (void)dens_mon_tick();
+    }
+    read_same(9u, 200000u, DENS01_OK);
+    read_same(1u, 200000u, DENS01_STUCK);
+}
+
+/* REQ-FDIR-002: an out-of-range sample is a different one, so it resets the count. */
+static void test_REQ_FDIR_002_out_of_range_resets_the_count(void)
+{
+    TEST_ASSERT_TRUE(dens_mon_init());
+    read_same(49u, 200000u, DENS01_OK);
+    TEST_ASSERT_EQUAL_INT(DENS01_OUT_OF_RANGE, read_sample(999u));
+    read_same(49u, 200000u, DENS01_OK);
+    read_same(1u, 200000u, DENS01_STUCK);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -168,5 +239,8 @@ int main(void)
     RUN_TEST(test_REQ_SENS_002_no_answer_stays_safe);
     RUN_TEST(test_REQ_SENS_002_wrong_id_stays_safe);
     RUN_TEST(test_REQ_SENS_002_reset_clears_the_failure);
+    RUN_TEST(test_REQ_FDIR_002_stuck_limit_and_recovery);
+    RUN_TEST(test_REQ_FDIR_002_failed_reads_do_not_change_the_count);
+    RUN_TEST(test_REQ_FDIR_002_out_of_range_resets_the_count);
     return UNITY_END();
 }

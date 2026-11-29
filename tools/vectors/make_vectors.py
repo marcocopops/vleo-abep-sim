@@ -164,6 +164,8 @@ def packet_vectors():
     # measured 2669 uN, 300 errors, with reserved fields at 0.
     hk_sid1_m4 = hk_sid1_m2 + bytes([4, 0x84, 2, 0]) + \
         b"".join(x.to_bytes(2, "big") for x in (6000, 2669, 300, 0))
+    # M5 (ICD v0.6): active faults 0x0A (thruster unit, thrust shortfall), reserved fields at 0.
+    hk_sid1_m5 = hk_sid1_m4 + bytes([0x0A, 0, 0, 0])
     v = [
         ("pkt-tc-ping", "ICD §10", dict(ptype="TC", apid=APID_OBSW, seq=0, service=17, subtype=1, data=b"")),
         ("pkt-tm-accept-ping", "ICD §10", dict(ptype="TM", apid=APID_OBSW, seq=0, service=1, subtype=1,
@@ -184,6 +186,8 @@ def packet_vectors():
             ptype="TM", apid=APID_OBSW, seq=4, service=3, subtype=25, data=hk_sid1_m2, time_ms=42000)),
         ("pkt-tm-hk-sid1-m4", "ICD §7.2 layout, M4 fields", dict(
             ptype="TM", apid=APID_OBSW, seq=5, service=3, subtype=25, data=hk_sid1_m4, time_ms=42000)),
+        ("pkt-tm-hk-sid1-m5", "ICD §7.2 layout, M5 field", dict(
+            ptype="TM", apid=APID_OBSW, seq=6, service=3, subtype=25, data=hk_sid1_m5, time_ms=42000)),
         ("pkt-tm-event-boot", "ICD §7.3", dict(ptype="TM", apid=APID_OBSW, seq=0, service=5, subtype=1,
                                                data=bytes.fromhex("000100") + b"v0.1-test".ljust(16, b"\x00"),
                                                time_ms=0)),

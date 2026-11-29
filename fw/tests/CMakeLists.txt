@@ -31,6 +31,7 @@ add_library(fw_core STATIC
     ${FW_SRC}/app/ctrl.c
     ${FW_SRC}/app/dens_mon.c
     ${FW_SRC}/app/events.c
+    ${FW_SRC}/app/fdir.c
     ${FW_SRC}/app/hk.c
     ${FW_SRC}/app/mode.c
     ${FW_SRC}/app/obsw.c
@@ -100,6 +101,7 @@ fw_unit_test(test_tm_tx)
 fw_unit_test(test_hk)
 fw_unit_test(test_mode)
 fw_unit_test(test_params)
+fw_unit_test(test_fdir)
 fw_unit_test(test_events)
 fw_unit_test(test_tc_dispatch)
 fw_unit_test(test_tc_rx)

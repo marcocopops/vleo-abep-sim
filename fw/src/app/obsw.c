@@ -6,6 +6,7 @@
 #include "app/ctrl.h"
 #include "app/dens_mon.h"
 #include "app/events.h"
+#include "app/fdir.h"
 #include "app/hk.h"
 #include "app/mode.h"
 #include "app/params.h"
@@ -18,12 +19,13 @@
 
 static deframer_t s_deframer;
 static uint32_t s_hk_ticks_left;
+static bool s_boot_check_failed; /* DENS-01 or PPU-01: until the next reset */
 
 static void send_hk(uint32_t now_ms)
 {
     uint8_t data[HK_SID1_LEN];
     const size_t n = hk_build_sid1(data, sizeof data, mode_get(), now_ms / 1000u,
-                                   dens_mon_state(), ppu_mon_state());
+                                   dens_mon_state(), ppu_mon_state(), fdir_active());
     (void)tm_send(SVC_HOUSEKEEPING, SUB_HK_REPORT, data, n, now_ms);
     s_hk_ticks_left = params_get(PARAM_HK_PERIOD_MS) / OBSW_TICK_MS;
 }
@@ -47,6 +49,7 @@ void obsw_init(const obsw_config_t *cfg, uint32_t now_ms)
     params_init(cfg->fw_build_id);
     mode_init();
     ctrl_init();
+    fdir_init();
     deframer_init(&s_deframer);
 
     /* REQ-MOD-001: boot event, then the first HK reports SAFE. */
@@ -57,7 +60,8 @@ void obsw_init(const obsw_config_t *cfg, uint32_t now_ms)
      */
     const bool dens_ok = dens_mon_init();
     const bool ppu_ok = ppu_mon_init();
-    mode_inhibit_nominal(!dens_ok || !ppu_ok);
+    s_boot_check_failed = !dens_ok || !ppu_ok;
+    mode_inhibit_nominal(s_boot_check_failed);
     mode_boot_complete();
     events_flush(now_ms);
     send_hk(now_ms);
@@ -106,10 +110,17 @@ void obsw_tick(uint32_t now_ms)
 {
     /*
      * Measure, compute, act, then report: the command uses this cycle's density
-     * (REQ-CTL-001, REQ-PPU-001), and HK has this cycle's values (REQ-SENS-001).
+     * (REQ-CTL-001, REQ-PPU-001), and HK has this cycle's values (REQ-SENS-001). Each
+     * device is checked for faults right after it is used, if it passed its boot check.
      */
-    dens_mon_tick();
-    ppu_mon_tick(ctrl_step(mode_get(), dens_mon_state()));
+    if (dens_mon_tick()) {
+        fdir_check_sensor(dens_mon_state());
+    }
+    if (ppu_mon_tick(ctrl_step(mode_get(), dens_mon_state()))) {
+        fdir_check_ppu(ppu_mon_state());
+    }
+    /* REQ-FDIR-005. TCs are handled between ticks, so they always see the updated state. */
+    mode_inhibit_nominal(s_boot_check_failed || ((fdir_active() & FAULT_MASK_BLOCKING) != 0u));
 
     if (s_hk_ticks_left > 0u) {
         s_hk_ticks_left--;

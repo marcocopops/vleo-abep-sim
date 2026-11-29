@@ -24,6 +24,7 @@ set(FW_SOURCES
     src/app/ctrl.c
     src/app/dens_mon.c
     src/app/events.c
+    src/app/fdir.c
     src/app/hk.c
     src/app/mode.c
     src/app/obsw.c

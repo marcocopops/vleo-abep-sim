@@ -2,11 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DecodedPacket } from '../../src/link/packet';
-import { decodeTm, DENS_STATUS, describeEvent, EVENT, PPU_STATUS } from '../../src/link/tmtc';
+import { decodeTm, DENS_STATUS, describeEvent, EVENT, faultNames, PPU_STATUS } from '../../src/link/tmtc';
 
 const M1 = [1, 2, 0, 0, 0, 0, 0, 42, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 5];
 const M2 = [0x00, 0x03, 0x0d, 0x40, 6, 0, 0x01, 0x02];
 const M4 = [4, 0x84, 2, 0, 0x17, 0x70, 0x0a, 0x6d, 0x01, 0x2c, 0, 0];
+const M5 = [0x0a, 0, 0, 0];
 
 const hk = (data: number[]): DecodedPacket => ({
   type: 'TM',
@@ -27,6 +28,7 @@ const M1_FIELDS = {
 
 const NO_M4 = {
   ppuStatus: null, ppuFlags: null, ppuFaultCode: null, thrustCmdUn: null, thrustMeasUn: null, ppuErrors: null,
+  activeFaults: null,
 };
 
 describe('housekeeping SID 1', () => {
@@ -52,7 +54,14 @@ describe('housekeeping SID 1', () => {
       thrustCmdUn: 6000,
       thrustMeasUn: 2669,
       ppuErrors: 300,
+      activeFaults: null,
     });
+  });
+
+  it('REQ-FDIR-005: decodes the M5 active faults', () => {
+    const m4 = decodeTm(hk([...M1, ...M2, ...M4]));
+    expect(decodeTm(hk([...M1, ...M2, ...M4, ...M5]))).toEqual({ ...m4, activeFaults: 0x0a });
+    expect(decodeTm(hk([...M1, ...M2, ...M4, ...M5, 9, 9]))).toEqual({ ...m4, activeFaults: 0x0a });
   });
 
   it('ICD §7.1: a 20-byte M1 report still decodes, with the M2 and M4 fields unknown', () => {
@@ -80,4 +89,19 @@ it('REQ-PPU-002, REQ-CTL-003: describes the M4 events', () => {
   expect(describeEvent(EVENT.INSUFFICIENT_INTAKE, Uint8Array.of(0, 0, 0x4e, 0x1f, 0, 0, 0x4e, 0x20))).toBe(
     'INSUFFICIENT_INTAKE density 19999 pg/m³, minimum 20000',
   );
+});
+
+it('REQ-FDIR-001..006: describes the M5 events', () => {
+  const text = (id: number, ...aux: number[]) => describeEvent(id, Uint8Array.from(aux));
+  expect(text(0x0103, 7, 3)).toBe('SENSOR_FAULT STUCK, 3 failed read(s) in a row');
+  expect(text(0x0104, 1, 0x80)).toBe('PPU_FAULT overcurrent, STATUS 0x80');
+  expect(text(0x0105, 2, 3)).toBe('PPU_LINK_FAULT BAD_CRC, 3 failed exchange(s) in a row');
+  expect(text(0x0106, 0x0a, 0x6d, 0x09, 0x62)).toBe('THRUST_SHORTFALL commanded 2669 µN, measured 2402 µN');
+  expect(text(0x0107, 0x04)).toBe('FAULT_CLEARED thruster link');
+});
+
+it('ICD §7.4: names the fault bits', () => {
+  expect(faultNames(0)).toBe('none');
+  expect(faultNames(0x0f)).toBe('density sensor, thruster unit, thruster link, thrust shortfall');
+  expect(faultNames(0x41)).toBe('density sensor, 0x40');
 });

@@ -147,7 +147,7 @@ static void test_REQ_PPU_001_hk_has_the_fresh_values(void)
     fake_spi_set_reply(PPU01_FLAG_THRUSTING, 0u, 2669u);
     obsw_tick(10u * OBSW_TICK_MS); /* HK is due on this tick */
     TEST_ASSERT_EQUAL_size_t(1u, cap_decode_all(tms, CAP_MAX_TM));
-    TEST_ASSERT_EQUAL_size_t(40u, tms[0].pkt.data_len);
+    TEST_ASSERT_EQUAL_size_t(44u, tms[0].pkt.data_len);
     TEST_ASSERT_EQUAL_UINT32(300000u, pkt_get_u32(&tms[0].pkt.data[20]));
     TEST_ASSERT_EQUAL_UINT8(PPU01_OK, tms[0].pkt.data[28]);
     TEST_ASSERT_EQUAL_HEX8(PPU01_FLAG_THRUSTING, tms[0].pkt.data[29]);

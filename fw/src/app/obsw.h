@@ -27,7 +27,7 @@ void obsw_rx_byte(uint8_t byte, uint32_t now_ms);
 
 /*
  * Scheduler tick, every OBSW_TICK_MS: read the sensor, compute and send the thrust
- * command, then send HK if due.
+ * command, with a fault check after each device, then send HK if due.
  */
 void obsw_tick(uint32_t now_ms);
 

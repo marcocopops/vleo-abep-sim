@@ -140,15 +140,15 @@ describe('PPU-01 and control law (firmware in rp2040js)', () => {
     for (const fault of ['nack', 'faultFlag'] as const) {
       const from = spi.length;
       g.board.dens01.faults[fault] = true;
-      g.run(0.5 * S);
+      g.run(0.2 * S); // 2 cycles: one less than SENSOR_FAIL_LIMIT (fdir-system.test.ts goes further)
       g.board.dens01.faults[fault] = false;
       const during = spi.slice(from);
-      expect(during.length).toBeGreaterThanOrEqual(4);
+      expect(during.length).toBe(2);
       expect(during.every((t) => setpoint(t) === 0)).toBe(true);
       g.run(0.3 * S);
       expect(setpoint(spi[spi.length - 1])).toBeGreaterThan(2600);
     }
-    expect(nextHk(g).mode).toBe(MODE.NOMINAL); // the switch to SAFE comes at M5
+    expect(nextHk(g).mode).toBe(MODE.NOMINAL);
     expect(events(g, EVENT.INSUFFICIENT_INTAKE)).toEqual([]);
   });
 
@@ -184,7 +184,7 @@ describe('PPU-01 and control law (firmware in rp2040js)', () => {
     expect(events(g, EVENT.INSUFFICIENT_INTAKE)).toHaveLength(2);
   });
 
-  it('REQ-PPU-001: a PPU-01 fault is reported, and thrust resumes when it ends', () => {
+  it('REQ-PPU-001, REQ-FDIR-003: a PPU-01 fault is reported, and after it thrust needs a NOMINAL TC', () => {
     const { g } = boot();
     g.run(0.5 * S);
     setMode(g, MODE.NOMINAL);
@@ -193,11 +193,15 @@ describe('PPU-01 and control law (firmware in rp2040js)', () => {
     expect(g.board.ppu01.outputUn).toBe(0);
     nextHk(g);
     const during = nextHk(g);
-    expect(during).toMatchObject({ ppuStatus: PPU_STATUS.FAULT, ppuFaultCode: 3, thrustMeasUn: 0, mode: MODE.NOMINAL });
+    expect(during).toMatchObject({ ppuStatus: PPU_STATUS.FAULT, ppuFaultCode: 3, thrustMeasUn: 0, mode: MODE.SAFE });
     expect(during.ppuFlags).toBe(PPU01_STATUS.FAULT);
     expect(during.ppuErrors).toBeGreaterThanOrEqual(10);
-    expect(during.thrustCmdUn).toBeGreaterThan(2600); // the reaction comes at M5
+    expect(during.thrustCmdUn).toBe(0);
     g.board.ppu01.setFault(PPU01_FAULT.NONE);
+    nextHk(g);
+    nextHk(g);
+    expect(nextHk(g)).toMatchObject({ mode: MODE.SAFE, ppuStatus: PPU_STATUS.OK, thrustCmdUn: 0, thrustMeasUn: 0 });
+    setMode(g, MODE.NOMINAL);
     nextHk(g);
     const after = nextHk(g);
     expect(after).toMatchObject({ ppuStatus: PPU_STATUS.OK, ppuFaultCode: 0 });
@@ -205,20 +209,31 @@ describe('PPU-01 and control law (firmware in rp2040js)', () => {
   });
 
   it('REQ-PPU-001: BAD_CRC keeps the last valid reply, for a corrupted reply and a lost PPU-01', () => {
-    const { g } = boot();
+    const { g, spi } = boot();
     g.run(0.5 * S);
     setMode(g, MODE.NOMINAL);
     g.run(2 * S);
     const before = nextHk(g);
     const { faults } = g.board.ppu01;
 
+    // The commands still arrive: SAFE's first zero command, 400 ms after the last good exchange
+    // (REQ-FDIR-004), lowers the output before the device timeout (500 ms) could.
+    const outputBefore = g.board.ppu01.outputUn;
+    const lastGoodNs = spi[spi.length - 1].atNs;
     faults.corruptReply = true;
+    g.runTo(lastGoodNs + PPU01_TIMEOUT_NS - 10 * MS);
+    expect(outputBefore - g.board.ppu01.outputUn).toBeGreaterThan(800); // 90 ms of ramp
     const corrupted = nextHk(g);
     expect(corrupted).toMatchObject({ ppuStatus: PPU_STATUS.BAD_CRC, ppuErrors: 10, ppuFlags: before.ppuFlags });
     expect(corrupted.thrustMeasUn).toBe(before.thrustMeasUn);
-    expect(g.board.ppu01.outputUn).toBeGreaterThan(2600); // the commands still arrive
+    expect(corrupted.mode).toBe(MODE.SAFE); // REQ-FDIR-004
+    expect(g.board.ppu01.outputUn).toBe(0);
     faults.corruptReply = false;
     expect(nextHk(g)).toMatchObject({ ppuStatus: PPU_STATUS.OK, ppuErrors: 10 });
+    nextHk(g); // the link fault ends after 10 good cycles
+    setMode(g, MODE.NOMINAL);
+    g.run(1 * S);
+    expect(g.board.ppu01.outputUn).toBeGreaterThan(2600);
 
     // Commands no longer arrive: the device's own timeout stops the thrust.
     faults.disconnected = true;
@@ -228,6 +243,8 @@ describe('PPU-01 and control law (firmware in rp2040js)', () => {
     faults.disconnected = false;
     g.run(1 * S);
     expect(nextHk(g).ppuStatus).toBe(PPU_STATUS.OK);
+    setMode(g, MODE.NOMINAL);
+    g.run(1 * S);
     expect(g.board.ppu01.outputUn).toBeGreaterThan(2600);
   });
 

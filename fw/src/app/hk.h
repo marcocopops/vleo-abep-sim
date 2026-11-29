@@ -19,8 +19,8 @@ typedef enum {
     HK_CNT_COUNT,
 } hk_counter_t;
 
-/* SID 1 application data length (M1: 20 bytes; M2 appended 8, M4 12). */
-#define HK_SID1_LEN 40u
+/* SID 1 application data length (M1: 20 bytes; M2 appended 8, M4 12, M5 4). */
+#define HK_SID1_LEN 44u
 
 void hk_init(void);
 
@@ -28,8 +28,12 @@ void hk_init(void);
 void hk_count(hk_counter_t c);
 uint16_t hk_get(hk_counter_t c);
 
-/* Write SID 1 into out (HK_SID1_LEN bytes). Returns the length written. */
+/*
+ * Write SID 1 into out (HK_SID1_LEN bytes). active_faults: FAULT_BIT_x (ICD §7.4).
+ * Returns the length written.
+ */
 size_t hk_build_sid1(uint8_t *out, size_t cap, obsw_mode_t mode, uint32_t uptime_s,
-                     const dens_mon_state_t *dens, const ppu_mon_state_t *ppu);
+                     const dens_mon_state_t *dens, const ppu_mon_state_t *ppu,
+                     uint8_t active_faults);
 
 #endif

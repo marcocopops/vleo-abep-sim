@@ -1,5 +1,5 @@
 /* Mode manager (ICD §8.3, §9; REQ-MOD-001, REQ-MOD-002, REQ-MOD-004, REQ-SENS-002,
- * REQ-PPU-002). */
+ * REQ-PPU-002, REQ-FDIR-001..005). */
 #ifndef APP_MODE_H
 #define APP_MODE_H
 
@@ -20,9 +20,12 @@ obsw_mode_t mode_get(void);
 /* End of initialisation: BOOT -> SAFE, raises MODE_CHANGED (cause boot). */
 void mode_boot_complete(void);
 
+/* A fault was detected: NOMINAL -> SAFE, raises MODE_CHANGED (cause FDIR). Otherwise no change. */
+void mode_fdir_safe(void);
+
 /*
- * While inhibited, SAFE -> NOMINAL is NOT_ALLOWED (REQ-SENS-002, REQ-PPU-002). Cleared by
- * mode_init().
+ * While inhibited, SAFE -> NOMINAL is NOT_ALLOWED (REQ-SENS-002, REQ-PPU-002,
+ * REQ-FDIR-005). Cleared by mode_init().
  */
 void mode_inhibit_nominal(bool inhibit);
 

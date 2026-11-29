@@ -55,6 +55,13 @@ void mode_boot_complete(void)
     }
 }
 
+void mode_fdir_safe(void)
+{
+    if (s_mode == MODE_NOMINAL) {
+        switch_mode(MODE_SAFE, MODE_CAUSE_FDIR);
+    }
+}
+
 uint16_t mode_request(uint8_t requested, uint16_t *fail_data)
 {
     transition_t tr = TR_BAD_VALUE;

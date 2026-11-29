@@ -1,4 +1,4 @@
-/* Housekeeping SID 1 (ICD §7.2, REQ-LINK-004, REQ-SENS-001, REQ-PPU-001). */
+/* Housekeeping SID 1 (ICD §7.2, REQ-LINK-004, REQ-SENS-001, REQ-PPU-001, REQ-FDIR-005). */
 #include <string.h>
 
 #include "app/hk.h"
@@ -38,7 +38,7 @@ static void test_REQ_LINK_004_hk_sid1_layout(void)
     }
     hk_count(HK_CNT_EVENTS_DROPPED);
 
-    TEST_ASSERT_EQUAL_size_t(40u, hk_build_sid1(out, sizeof out, MODE_NOMINAL, 0x00012345u, &k_dens, &k_ppu));
+    TEST_ASSERT_EQUAL_size_t(44u, hk_build_sid1(out, sizeof out, MODE_NOMINAL, 0x00012345u, &k_dens, &k_ppu, 0x05u));
     TEST_ASSERT_EQUAL_UINT8(1u, out[0]);                   /* SID */
     TEST_ASSERT_EQUAL_UINT8(2u, out[1]);                   /* mode NOMINAL */
     TEST_ASSERT_EQUAL_UINT16(0u, pkt_get_u16(&out[2]));    /* reserved */
@@ -56,7 +56,7 @@ static void test_REQ_SENS_001_hk_sid1_density_fields(void)
 {
     uint8_t out[HK_SID1_LEN];
     memset(out, 0xFF, sizeof out);
-    TEST_ASSERT_EQUAL_size_t(40u, hk_build_sid1(out, sizeof out, MODE_SAFE, 0u, &k_dens, &k_ppu));
+    TEST_ASSERT_EQUAL_size_t(44u, hk_build_sid1(out, sizeof out, MODE_SAFE, 0u, &k_dens, &k_ppu, 0x05u));
     TEST_ASSERT_EQUAL_HEX32(0x00ABCDEFu, pkt_get_u32(&out[20]));
     TEST_ASSERT_EQUAL_UINT8(6u, out[24]);                  /* OUT_OF_RANGE */
     TEST_ASSERT_EQUAL_UINT8(0u, out[25]);                  /* reserved */
@@ -68,7 +68,7 @@ static void test_REQ_PPU_001_hk_sid1_ppu_fields(void)
 {
     uint8_t out[HK_SID1_LEN];
     memset(out, 0xFF, sizeof out);
-    TEST_ASSERT_EQUAL_size_t(40u, hk_build_sid1(out, sizeof out, MODE_SAFE, 0u, &k_dens, &k_ppu));
+    TEST_ASSERT_EQUAL_size_t(44u, hk_build_sid1(out, sizeof out, MODE_SAFE, 0u, &k_dens, &k_ppu, 0x05u));
     TEST_ASSERT_EQUAL_UINT8(4u, out[28]);                  /* FAULT */
     TEST_ASSERT_EQUAL_HEX8(0x83u, out[29]);                /* STATUS */
     TEST_ASSERT_EQUAL_HEX8(0x02u, out[30]);                /* FAULT_CODE */
@@ -77,6 +77,17 @@ static void test_REQ_PPU_001_hk_sid1_ppu_fields(void)
     TEST_ASSERT_EQUAL_UINT16(2669u, pkt_get_u16(&out[34])); /* thrust_meas */
     TEST_ASSERT_EQUAL_HEX16(0xBEEFu, pkt_get_u16(&out[36])); /* ppu_errors */
     TEST_ASSERT_EQUAL_UINT16(0u, pkt_get_u16(&out[38]));   /* reserved */
+}
+
+/* REQ-FDIR-005: the M5 fields are appended after the 40 bytes of M4. */
+static void test_REQ_FDIR_005_hk_sid1_active_faults(void)
+{
+    uint8_t out[HK_SID1_LEN];
+    memset(out, 0xFF, sizeof out);
+    TEST_ASSERT_EQUAL_size_t(44u, hk_build_sid1(out, sizeof out, MODE_SAFE, 0u, &k_dens, &k_ppu, 0x05u));
+    TEST_ASSERT_EQUAL_HEX8(0x05u, out[40]);                /* active_faults */
+    TEST_ASSERT_EQUAL_UINT8(0u, out[41]);                  /* reserved */
+    TEST_ASSERT_EQUAL_UINT16(0u, pkt_get_u16(&out[42]));   /* reserved */
 }
 
 static void test_counters_saturate(void)
@@ -90,7 +101,7 @@ static void test_counters_saturate(void)
 static void test_small_buffer_refused(void)
 {
     uint8_t out[HK_SID1_LEN];
-    TEST_ASSERT_EQUAL_size_t(0u, hk_build_sid1(out, HK_SID1_LEN - 1u, MODE_SAFE, 0u, &k_dens, &k_ppu));
+    TEST_ASSERT_EQUAL_size_t(0u, hk_build_sid1(out, HK_SID1_LEN - 1u, MODE_SAFE, 0u, &k_dens, &k_ppu, 0x05u));
 }
 
 int main(void)
@@ -99,6 +110,7 @@ int main(void)
     RUN_TEST(test_REQ_LINK_004_hk_sid1_layout);
     RUN_TEST(test_REQ_SENS_001_hk_sid1_density_fields);
     RUN_TEST(test_REQ_PPU_001_hk_sid1_ppu_fields);
+    RUN_TEST(test_REQ_FDIR_005_hk_sid1_active_faults);
     RUN_TEST(test_counters_saturate);
     RUN_TEST(test_small_buffer_refused);
     return UNITY_END();

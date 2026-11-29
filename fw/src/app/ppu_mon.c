@@ -21,10 +21,10 @@ bool ppu_mon_init(void)
     return s_available;
 }
 
-void ppu_mon_tick(uint16_t thrust_un)
+bool ppu_mon_tick(uint16_t thrust_un)
 {
     if (!s_available) {
-        return;
+        return false;
     }
     s_state.thrust_cmd_un = thrust_un;
     /* After a bad checksum, ppu01_set_thrust() leaves the last valid reply alone. */
@@ -32,6 +32,7 @@ void ppu_mon_tick(uint16_t thrust_un)
     if ((s_state.status != PPU01_OK) && (s_state.errors != UINT16_MAX)) {
         s_state.errors++;
     }
+    return true;
 }
 
 const ppu_mon_state_t *ppu_mon_state(void)

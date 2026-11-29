@@ -28,6 +28,11 @@ export const EVENT = {
   DENS_INIT_FAILED: 0x0100,
   PPU_INIT_FAILED: 0x0101,
   INSUFFICIENT_INTAKE: 0x0102,
+  SENSOR_FAULT: 0x0103,
+  PPU_FAULT: 0x0104,
+  PPU_LINK_FAULT: 0x0105,
+  THRUST_SHORTFALL: 0x0106,
+  FAULT_CLEARED: 0x0107,
 } as const;
 const EVENT_NAMES: Record<number, string> = {
   1: 'BOOT',
@@ -37,11 +42,25 @@ const EVENT_NAMES: Record<number, string> = {
   0x100: 'DENS_INIT_FAILED',
   0x101: 'PPU_INIT_FAILED',
   0x102: 'INSUFFICIENT_INTAKE',
+  0x103: 'SENSOR_FAULT',
+  0x104: 'PPU_FAULT',
+  0x105: 'PPU_LINK_FAULT',
+  0x106: 'THRUST_SHORTFALL',
+  0x107: 'FAULT_CLEARED',
 };
 
+/** Fault bits (ICD §7.4). */
+export const FAULT_BIT = { SENSOR: 0x01, PPU: 0x02, PPU_LINK: 0x04, SHORTFALL: 0x08 } as const;
+const FAULT_BIT_NAMES: [number, string][] = [
+  [FAULT_BIT.SENSOR, 'density sensor'],
+  [FAULT_BIT.PPU, 'thruster unit'],
+  [FAULT_BIT.PPU_LINK, 'thruster link'],
+  [FAULT_BIT.SHORTFALL, 'thrust shortfall'],
+];
+
 /** DENS-01 status codes (docs/devices/dens01.md §5). */
-export const DENS_STATUS_NAMES = ['OK', 'NOT_READY', 'NACK', 'TIMEOUT', 'BAD_ID', 'FAULT', 'OUT_OF_RANGE'] as const;
-export const DENS_STATUS = { OK: 0, NOT_READY: 1, NACK: 2, TIMEOUT: 3, BAD_ID: 4, FAULT: 5, OUT_OF_RANGE: 6 } as const;
+export const DENS_STATUS_NAMES = ['OK', 'NOT_READY', 'NACK', 'TIMEOUT', 'BAD_ID', 'FAULT', 'OUT_OF_RANGE', 'STUCK'] as const;
+export const DENS_STATUS = { OK: 0, NOT_READY: 1, NACK: 2, TIMEOUT: 3, BAD_ID: 4, FAULT: 5, OUT_OF_RANGE: 6, STUCK: 7 } as const;
 
 /** PPU-01 status codes (docs/devices/ppu01.md §5). */
 export const PPU_STATUS_NAMES = ['OK', 'NOT_READ', 'BAD_CRC', 'BAD_ID', 'FAULT', 'CMD_REJECTED'] as const;
@@ -52,7 +71,14 @@ const PPU_FAULT_NAMES = ['none', 'overcurrent', 'overtemperature', 'input underv
 const SEVERITY = ['', 'info', 'low', 'medium', 'high'];
 const MODE_CAUSES = ['TC', 'FDIR', 'boot'];
 
-export const PARAM = { HK_PERIOD_MS: 0x0001, FW_BUILD_ID: 0x0002 } as const;
+export const PARAM = {
+  HK_PERIOD_MS: 0x0001,
+  FW_BUILD_ID: 0x0002,
+  DENSITY_MIN: 0x0100,
+  SENSOR_FAIL_LIMIT: 0x0110,
+  SENSOR_STUCK_LIMIT: 0x0111,
+  PPU_FAIL_LIMIT: 0x0112,
+} as const;
 
 export interface Housekeeping {
   sid: number;
@@ -77,6 +103,9 @@ export interface Housekeeping {
   thrustCmdUn: number | null;
   thrustMeasUn: number | null;
   ppuErrors: number | null;
+  // Added at M5 (ICD v0.6): null in a shorter report.
+  /** Active faults: FAULT_BIT. */
+  activeFaults: number | null;
 }
 
 export type Tm =
@@ -114,6 +143,7 @@ export function decodeTm(p: DecodedPacket): Tm {
       if (p.subtype === 25 && d.length >= 20 && d[0] === 1) {
         const m2 = d.length >= 28;
         const m4 = d.length >= 40;
+        const m5 = d.length >= 44;
         return {
           kind: 'hk',
           sid: d[0],
@@ -134,6 +164,7 @@ export function decodeTm(p: DecodedPacket): Tm {
           thrustCmdUn: m4 ? u16(d, 32) : null,
           thrustMeasUn: m4 ? u16(d, 34) : null,
           ppuErrors: m4 ? u16(d, 36) : null,
+          activeFaults: m5 ? d[40] : null,
         };
       }
       break;
@@ -161,6 +192,13 @@ const hex = (n: number, w = 4): string => `0x${n.toString(16).toUpperCase().padS
 export const densStatusName = (s: number): string => DENS_STATUS_NAMES[s] ?? `status ${s}`;
 export const ppuStatusName = (s: number): string => PPU_STATUS_NAMES[s] ?? `status ${s}`;
 export const ppuFaultName = (c: number): string => PPU_FAULT_NAMES[c] ?? `fault ${c}`;
+/** Names of the faults in a bit mask, or "none". Unknown bits are shown as a number. */
+export function faultNames(bits: number): string {
+  const names = FAULT_BIT_NAMES.filter(([bit]) => bits & bit).map(([, name]) => name);
+  const unknown = FAULT_BIT_NAMES.reduce((rest, [bit]) => rest & ~bit, bits);
+  if (unknown !== 0) names.push(hex(unknown, 2));
+  return names.join(', ') || 'none';
+}
 const ascii = (b: Uint8Array): string => String.fromCharCode(...b.filter((c) => c !== 0));
 
 export function describeEvent(id: number, aux: Uint8Array): string {
@@ -178,6 +216,16 @@ export function describeEvent(id: number, aux: Uint8Array): string {
       return `${name} ${ppuStatusName(aux[0])}, expected ID ${hex(aux[1], 2)}, received ${hex(aux[2], 2)}`;
     case EVENT.INSUFFICIENT_INTAKE:
       return `${name} density ${u32(aux, 0)} pg/m³, minimum ${u32(aux, 4)}`;
+    case EVENT.SENSOR_FAULT:
+      return `${name} ${densStatusName(aux[0])}, ${aux[1]} failed read(s) in a row`;
+    case EVENT.PPU_FAULT:
+      return `${name} ${ppuFaultName(aux[0])}, STATUS ${hex(aux[1], 2)}`;
+    case EVENT.PPU_LINK_FAULT:
+      return `${name} ${ppuStatusName(aux[0])}, ${aux[1]} failed exchange(s) in a row`;
+    case EVENT.THRUST_SHORTFALL:
+      return `${name} commanded ${u16(aux, 0)} µN, measured ${u16(aux, 2)} µN`;
+    case EVENT.FAULT_CLEARED:
+      return `${name} ${faultNames(aux[0])}`;
     case EVENT.LOG:
       return `${name} "${ascii(aux)}"`;
     default:

@@ -20,6 +20,7 @@ typedef enum {
     DENS01_BAD_ID = 4,
     DENS01_FAULT = 5,
     DENS01_OUT_OF_RANGE = 6,
+    DENS01_STUCK = 7, /* set by app/dens_mon, never by this driver: it needs history */
 } dens01_status_t;
 
 /*

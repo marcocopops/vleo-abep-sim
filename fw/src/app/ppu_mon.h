@@ -24,8 +24,11 @@ typedef struct {
  */
 bool ppu_mon_init(void);
 
-/* Send a thrust command (uN) and read the state, once per scheduler tick. */
-void ppu_mon_tick(uint16_t thrust_un);
+/*
+ * Send a thrust command (uN) and read the state, once per scheduler tick. Returns
+ * false if nothing was sent, because the boot check failed.
+ */
+bool ppu_mon_tick(uint16_t thrust_un);
 
 const ppu_mon_state_t *ppu_mon_state(void);
 

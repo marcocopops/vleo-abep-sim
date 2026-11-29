@@ -46,6 +46,19 @@
 #define EVT_DENS_INIT_FAILED  0x0100u
 #define EVT_PPU_INIT_FAILED   0x0101u
 #define EVT_INSUFFICIENT_INTAKE 0x0102u
+#define EVT_SENSOR_FAULT      0x0103u
+#define EVT_PPU_FAULT         0x0104u
+#define EVT_PPU_LINK_FAULT    0x0105u
+#define EVT_THRUST_SHORTFALL  0x0106u
+#define EVT_FAULT_CLEARED     0x0107u
+
+/* Fault bits (ICD §7.4). */
+#define FAULT_BIT_SENSOR      0x01u
+#define FAULT_BIT_PPU         0x02u
+#define FAULT_BIT_PPU_LINK    0x04u
+#define FAULT_BIT_SHORTFALL   0x08u
+/* The faults that block SAFE -> NOMINAL: all but the shortfall. */
+#define FAULT_MASK_BLOCKING   (FAULT_BIT_SENSOR | FAULT_BIT_PPU | FAULT_BIT_PPU_LINK)
 
 /* MODE_CHANGED causes. */
 #define MODE_CAUSE_TC         0u
