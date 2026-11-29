@@ -1,7 +1,7 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 to M3 implemented.** All tests below exist and pass (`make check`).
+Status: **M1 to M4 implemented.** All tests below exist and pass (`make check`).
 
 ## Tagging convention
 
@@ -39,7 +39,7 @@ Files: C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests
 | | S | `REQ-MOD-001: boot event, then a first housekeeping report in SAFE` | TM order: `BOOT` (reset cause 0 = unknown, see requirements note), `MODE_CHANGED`, HK in SAFE |
 | REQ-MOD-002 | U | `test_mode.c`: `test_REQ_MOD_002_safe_to_nominal_only_by_tc` | SAFE through 1000 ticks without a TC; NOMINAL after an accepted TC(128,1) |
 | | S | `REQ-MOD-002: NOMINAL only after an accepted mode TC` | SAFE for 10 s; then TM(1,1), `MODE_CHANGED` SAFE → NOMINAL (cause TC), HK NOMINAL |
-| REQ-MOD-003 | — | — | **M4** (no PPU before M4). Not verified at M1 |
+| REQ-MOD-003 | — | — | See M4 |
 | REQ-MOD-004 | U | `test_mode.c`: `test_REQ_MOD_004_transition_table` | All 18 (current, requested) pairs against ICD §8.3, including the failure data |
 | | S | `REQ-MOD-004: forbidden mode TC rejected, mode unchanged` | BOOT, LOW_POWER and 7 → TM(1,2) `BAD_VALUE`, no event, still SAFE |
 | REQ-QUA-003 | T | `make fw-test` | `app/` and `services/` built with the host gcc, the strict flags and ASan/UBSan, without the Pico SDK on the include path (`fw/tests/CMakeLists.txt`) |
@@ -89,6 +89,43 @@ The browser check is not part of `make check` or CI. It runs in headless browser
 colour checks do not judge the layout. The re-entry display is not checked in a browser,
 because it takes about 28 min to reach. Only the model's stop is tested.
 
+## M4: closed loop
+
+C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests are in
+`web/tests/ppu01-system.test.ts`, except the closed-loop test in
+`web/tests/closed-loop-system.test.ts`.
+
+| Requirement | Level | Tests | What they check |
+|---|---|---|---|
+| REQ-CTL-001 | U | `test_ctrl.c`: `test_REQ_CTL_001_drag_compensation`, `…_zero_without_a_valid_measurement` | Values and rounding; zero for every status other than `OK` |
+| | S | `REQ-CTL-001, REQ-CTL-002: each command matches the sample read in its cycle`, `REQ-CTL-001: zero in each cycle without a valid measurement` | Each command on the bus equals the value computed from the sample read less than 1 ms before. Zero during a NACK or a sensor fault, then thrust resumes |
+| | S | closed loop: `REQ-CTL-001, REQ-MOD-003: NOMINAL holds the altitude over a full orbit, SAFE does not` | With the physics in the loop: SAFE loses more than 1 km. NOMINAL stays within 10 m, with thrust within 2 % of drag, both from about 1 s after the first non-zero command |
+| REQ-CTL-002 | U | `test_ctrl.c`: `test_REQ_CTL_002_saturation` | Just below and above the limit, a value that would wrap to 0 in 16 bits, and the largest density (64-bit product) |
+| | S | `REQ-CTL-001, REQ-CTL-002: …` (above) | Up to 9 900 000 pg/m³: 6 000 µN commanded and produced |
+| REQ-CTL-003 | U | `test_ctrl.c`: `test_REQ_CTL_003_below_the_minimum`, `…_event_hysteresis`, `…_leaving_nominal_ends_the_condition` · `test_ppu_mon.c`: `test_REQ_CTL_003_mode_change_between_ticks` | Exact limit, event contents, one event despite noise, its end at 110 %, and leaving NOMINAL, also between two ticks |
+| | S | `REQ-CTL-003: below DENSITY_MIN, zero thrust and one event each time it begins` | With sensor noise around the limit, both zero and non-zero commands but a single event |
+| REQ-MOD-003 | U | `test_ctrl.c`: `test_REQ_MOD_003_zero_outside_nominal` · `test_ppu_mon.c`: `test_REQ_MOD_003_commands_follow_the_mode` | Zero in BOOT, SAFE and LOW_POWER, and from the first tick after a SAFE command |
+| | S | `REQ-MOD-003: only zero commands before NOMINAL, and from the next cycle after SAFE` | Every command on the bus |
+| REQ-PPU-001 | U | `test_ppu01.c`: `test_REQ_PPU_001_*` · `test_ppu_mon.c`: `test_REQ_PPU_001_*` · `test_hk.c`: `test_REQ_PPU_001_hk_sid1_ppu_fields` · `link/hk.test.ts`: `REQ-PPU-001: …` | Exact frames from the datasheet, status order, last valid reply kept; one exchange per tick, after the sensor read; HK offsets 28–39, encoded and decoded |
+| | S | `REQ-PPU-002, REQ-PPU-001: READ_ID at boot, then one SET_THRUST every CTRL_PERIOD`, `REQ-PPU-001: a PPU-01 fault is reported…`, `REQ-PPU-001: BAD_CRC keeps the last valid reply…` | 100 ms ± 1 ms in SAFE and NOMINAL; status, fault code, error count and recovery; a lost PPU-01 stops by its own timeout |
+| REQ-PPU-002 | U | `test_ppu01.c`: `test_REQ_PPU_002_*` · `test_ppu_mon.c`: `test_REQ_PPU_002_*` · `link/hk.test.ts`: `REQ-PPU-002, REQ-CTL-003: describes the M4 events` | Exact frame, wrong identifier, all-0 and all-1 replies, each checksum bit; event, NOMINAL refused, no thrust command, both devices missing, reset |
+| | S | `REQ-PPU-002: no device at boot…`, `REQ-PPU-002: wrong identifier at boot…` | Event, NOMINAL rejected, only `READ_ID` on the bus even once the device works again, and a ping still answered |
+| Device and bus | D | `devices/ppu01.test.ts` (11 tests), `devices/spi-bus.test.ts` (11 tests) | The model against `docs/devices/ppu01.md`; the adapter driven through the RP2040 registers: chip select, an undriven pin, and wrong SPI settings |
+| Worker and page | Manual | `make browser-check` (Chrome and Firefox) | Altitude changes in SAFE and NOMINAL, thrust against drag, plume, HK values, and thrust back to 0 after a reset while paused |
+
+**REQ-MOD-003 is about the command.** After a SAFE TC, the zero command is sent on the
+next tick (at most 100 ms later). PPU-01's output then takes up to 600 ms to reach 0.
+
+**Deliberate bugs (2026-11-29, manual, in a throwaway copy).** Each of these made at least
+one test fail: SPI mode 1, CSn never driven low, a 32-bit drag product, an old density used
+after an invalid reading, a CRC initial value of 0, and thrust computed before the sensor
+read. Only the system tests caught the first two, because the host tests use a fake HAL.
+
+**Not verified until M13:** SPI and CSn timing (including the CSn waits in `hal_spi.c`), and
+the CSn pull-up. rp2040js has no SPI timing, so no test can see them. The closed-loop test
+has no message delays between threads. The browser check does, but only over a few seconds.
+It also does not judge the layout.
+
 ### How the C suite reads the JSON vectors
 
 The host Unity build does not parse JSON. `tools/vectors/to-c-header.mjs`
@@ -97,6 +134,12 @@ before the build, and fails on any field it does not know. That way both
 suites read the same source files, and nobody copies a vector by hand.
 
 ## Requirement review history
+
+- 2026-11-29, M4 review, accepted with the M4 plan and applied in requirements v0.4 and
+  ICD v0.5: PPU-01 boot check (REQ-PPU-002, and REQ-PPU-001 applies after it); REQ-MOD-003
+  covers the commands that are sent, because none is sent after a failed check; zero
+  thrust without a valid density (REQ-CTL-001); in NOMINAL only, one event per occurrence,
+  ending at 110 % of the limit (REQ-CTL-003).
 
 - 2026-11-28, M2 review, accepted with the M2 plan and applied in requirements v0.3 and
   ICD v0.4: after a failed boot check, NOMINAL is rejected until reset (before, a TC could

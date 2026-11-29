@@ -6,8 +6,9 @@ is **real C firmware for the Raspberry Pi Pico (RP2040)**, built with the Pico
 SDK and executed in the browser by the [rp2040js](https://github.com/wokwi/rp2040js)
 emulator. The firmware talks to virtual devices over emulated I2C, SPI and UART.
 
-> **Status:** early development (milestone M3: physics and animation). The firmware measures
-> the air density of a toy orbit model. There is no thruster yet, so the satellite falls.
+> **Status:** early development (milestone M4: closed loop). The firmware measures the air density
+> of a toy orbit model over I2C, and commands a thruster over SPI to cancel the drag. In SAFE
+> mode the satellite falls. In NOMINAL mode it holds its altitude.
 >
 > **Honesty note:** the physics is a toy model, simplified and not to scale.
 > The firmware, the buses and the protocol are the real part.
@@ -25,7 +26,8 @@ make check     # what CI runs
 
 ## Documentation
 
-- `docs/physics.md`: the toy physics model and its limits
+- `docs/physics.md`: the toy physics model, the firmware's drag estimate, and their limits
+- `docs/devices/`: datasheets of the (invented) virtual devices
 - `docs/emulator-support.md`: what rp2040js emulates for this project
 - `docs/third-party.md`: dependencies, versions and licenses
 - `DEVLOG.md`: development log

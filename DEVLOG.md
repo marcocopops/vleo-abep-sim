@@ -1,5 +1,134 @@
 # DEVLOG
 
+## 2026-11-29: M4 Closed loop (PPU-01)
+
+Branch `m4-closed-loop`, not pushed.
+
+### Done
+- **Docs:** `docs/devices/ppu01.md` (draft), requirements v0.4, ICD v0.5, `docs/physics.md` v0.2
+  (§8, the firmware's drag estimate), `docs/emulator-support.md` (SPI), the M4 part of
+  `docs/verification.md`, the README status and `tools/README.md`.
+- **Firmware:** `hal/hal_spi` (polled, software chip select), `drivers/ppu01`, `app/ctrl`
+  (drag compensation) and `app/ppu_mon`. Each tick reads the density, computes the thrust,
+  exchanges one frame with PPU-01, then sends HK if due. HK SID 1 goes from 28 to 40 bytes. New
+  events: `PPU_INIT_FAILED` and `INSUFFICIENT_INTAKE`. Size: 20.0 KB text and 3.4 KB bss. No
+  allocator or ROM lookup is linked (checked with `nm`), and the unchanged ROM-usage test
+  still finds no ROM access.
+- **Web:** SPI bus adapter and PPU-01 model (output ramp, command timeout, four faults). The
+  worker sends PPU-01's actual output with the emulated time, and the physics uses it. The page
+  has a plume and PPU-01 values in the HK panel.
+- **Result on the real firmware (system test, one full orbit):** SAFE loses 1 213.6 m. NOMINAL
+  changes by −0.08 m (range −0.08 to +0.50 m), with thrust within 0.43 % of drag.
+- `make check` (firmware and host tests rebuilt from scratch): exit 0. 17/17 host test
+  executables, 165/165 Vitest tests (35 new), all 54 vectors checked by both suites, web build
+  OK, zero compiler warnings (only the known TinyUSB CMake message).
+- `make browser-check`: PASS in headless Chrome 156 and Firefox 158, at 1.00× real time, with no
+  new console messages. In both, over 4 s the altitude fell by 104 m in SAFE, and did not
+  change in NOMINAL (to the 1 m shown on the page). All the earlier checks are unchanged.
+- **Looked at the page** in headless Chrome screenshots (1280 px and 390 px wide) after 40 s in
+  NOMINAL: the plume, charts, and panels look right. No layout fix was needed.
+- **Deliberate bugs:** six, in a throwaway copy, all caught (list in `docs/verification.md`).
+
+### Decisions
+Accepted by Marc-Antoine with the M4 plan (defaults of Q1–Q6, no objection):
+- **PPU-01 boot check** (REQ-PPU-002). After a failure, NOMINAL is refused and nothing more is
+  sent. PPU-01's power-on state and its 500 ms command timeout keep thrust at 0.
+- **Zero thrust in any cycle without a valid density.** An older value is never used.
+- `THRUST_MAX` = 6 000 µN and `DENSITY_MIN` = 20 000 pg/m³, both still TBC.
+- `INSUFFICIENT_INTAKE`: only in NOMINAL, once per occurrence, with a 10 % hysteresis.
+- PPU-01 rejects a setpoint above its limit instead of limiting it, so a firmware bug is
+  visible. Its faults clear by themselves, but thrust then needs a new non-zero command.
+- Thrust limited by the available air waits for M5, with the clogged intake. The control values
+  are compile-time constants until M5. The PPU fault is only reported: the switch to SAFE
+  is M5.
+
+Made during implementation:
+- **`TIMED_OUT` is shown in the reply to the next accepted command.** In my first draft, that
+  command cleared it before the reply, so the firmware could almost never see it. Changed
+  before the plan was approved.
+- **The wait before CSn goes high is 2 µs, not 1 µs.** The SDK call can return when the last bit
+  is sampled, half a clock period before the last falling edge. With 1 µs, only about 0.5 µs
+  would be left after that edge, and the datasheet asks for 1 µs. No test can see this
+  (no SPI timing in rp2040js): to be checked on hardware (M13).
+- **The control law is also told the mode after each TC**, or SAFE then NOMINAL between two ticks
+  would not end the `INSUFFICIENT_INTAKE` condition.
+- **A `time` message is also sent on a firmware reset.** Otherwise, a reset while paused left the
+  old thrust and plume on screen. The browser check covers it.
+- **Existing tests:** only the changes listed in the plan (the HK length and the exact HK
+  comparisons). Two problems were in my new tests, before they were committed:
+  - Some SPI adapter tests passed for the wrong reason, because of the `masterMode` bug below.
+    The test that expects a reply failed, and that is how the bug was found.
+  - A limit of more than 20 different commands was a guess that the ±0.1 % noise cannot
+    guarantee. The test now checks each density level, using the size of the noise. The exact
+    check (each command against its sample) did not change.
+
+### Emulator findings
+- **rp2040js `masterMode` reads the MS bit in SSPCR0 instead of SSPCR1**, so it is always false
+  with 8-bit frames. I missed it when reading the source for the plan. Transfers do not use it.
+  Our adapter reads SSPCR1 itself, and rp2040js is not patched.
+- `spiMode` swaps modes 2 and 3 (no effect in mode 0), and the enable bit is not checked on
+  transmit (our adapter checks it).
+
+### Concepts introduced (for interview prep)
+- **SPI modes:** CPOL is the idle level of the clock. CPHA selects the edge that samples the
+  data: the first (0) or the second (1). In mode 0 (CPOL = 0, CPHA = 0), the clock idles low and
+  data is sampled on the rising edge. If the two sides use different modes, bits can be read at
+  the wrong time.
+- **Full duplex:** each clock moves one bit in each direction, so every byte sent also receives
+  one. A reply cannot depend on the byte that is still arriving. That is why PPU-01 has a
+  filler (turnaround) byte, and why reading means sending filler bytes.
+- **Software chip select:** CSn marks the start and end of a frame, and here it stays low for
+  all its bytes. As a GPIO, it is set to 1 *before* the output is enabled. `gpio_init()` leaves
+  the value at 0, so the other order would briefly select the device.
+- **No acknowledge, so a checksum:** I2C has an ACK bit and SPI has none. A missing device just
+  reads as constant bits. A CRC with an initial value of 0 gives 0 for an all-0 message, so a
+  missing device would look valid. That is why the initial value here is 0xFF. A CRC-8
+  misses about 1 random error in 256, so the identifier is checked too.
+- **Feedforward and feedback:** feedforward acts on a measured disturbance (density, so drag).
+  Feedback acts on the error in the result (altitude). Feedforward alone cannot correct an
+  altitude error: it holds the current altitude, and small errors add up. But a delay
+  cannot make it oscillate, because the altitude error is not fed back. M8 adds feedback.
+- **Saturation before narrowing:** 65 536 converted to `uint16_t` becomes 0. Limiting the value
+  after the conversion would turn maximum thrust into none.
+- **64-bit intermediate values:** 10 000 000 × 13 345 = 1.3e11 does not fit in 32 bits. One operand
+  is converted to `uint64_t` *before* the multiplication. Converting the result would be too
+  late. The Cortex-M0+ has no 64-bit divide instruction, so the compiler calls a library
+  function (`__aeabi_uldivmod`), here the SDK's version. It runs once per tick.
+- **Hysteresis:** two limits, one to enter a condition and a higher one to leave it. With one
+  limit, noise around it would send an event on many ticks.
+- **Command timeout (a safety function in the actuator):** PPU-01 stops by itself when commands
+  stop. It does not rely on the firmware, so it still works if the firmware crashes or the
+  bus fails.
+- **Measure, compute, act, report:** this fixed order keeps the time from measurement to command
+  short and constant, and makes HK consistent.
+
+### Open issues
+- **Owner review needed:** `docs/devices/ppu01.md` (draft v0.1), the wording of requirements v0.4
+  and ICD v0.5 (§15), and `docs/physics.md` v0.2. Still waiting: `docs/devices/dens01.md` v0.1, ICD
+  §13 and §14, and the wording of requirements v0.3.
+- **The drag constant is in two places:** `CTRL_DRAG_PN_PER_PG` in the firmware follows from
+  `web/src/physics/config.ts`. If one changes, the other must too. The closed-loop test would
+  notice a difference of more than about 2 %.
+- **Control law v1 never regains altitude**, and below about 178 km it can no longer cancel
+  all the drag on the day side (about 168 km on average over an orbit).
+- **PPU fault in NOMINAL:** the firmware reports it, stays in NOMINAL and keeps sending its
+  command (M5).
+- **Message delays:** the page was only checked for a few seconds at a time. A simulation
+  before the implementation showed an offset of a few metres even with 500 ms each way.
+- **To check on a real Pico (M13):** SPI and CSn timing, the 2 µs wait, the CSn pull-up, and a
+  missing device reading as 0x00 (MISO held low by the RP2040's pull-down).
+- In NOMINAL, the thrust line covers the drag line in the chart, because they are almost equal.
+- The page was only looked at in headless Chrome, not in Firefox or on a real phone.
+- `.vscode/` is untracked and was left alone.
+- Carried over: the `bootromB1` replacement (blocks M6), the project license, the newlib and uPlot
+  notices (M6), I2C bus timeouts and recovery (M5), the re-entry display (never seen in a
+  browser), and no table view of the charts.
+
+### Next step
+M5, faults and environment: page controls for a solar storm, the sensor and PPU faults and a
+clogged intake, and the firmware's reactions (REQ-FDIR-001/002/003). To decide: how the
+available air limits thrust, and which limits become parameters (ICD `0x0100`+).
+
 ## 2026-11-29: M3 Physics and animation
 
 Branch `m3-physics`, not pushed. `fw/`, `shared/vectors/`, the ICD, the requirements and the
