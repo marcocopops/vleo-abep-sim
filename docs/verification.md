@@ -1,7 +1,7 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 to M4 implemented.** All tests below exist and pass (`make check`).
+Status: **M1 to M5 implemented.** All tests below exist and pass (`make check`).
 
 ## Tagging convention
 
@@ -69,7 +69,7 @@ Level **D** = unit test of the virtual device or the bus adapter (Vitest).
 | REQ-QUA-003 | T | `make fw-test` | Now also builds `drivers/` without the Pico SDK |
 
 The C timeout path is only tested with the fake HAL: the virtual devices always
-answer or send NACK, so a real bus timeout is not exercised. Real I2C timing,
+answer or send NACK, so a real bus timeout is not exercised (it is from M5, with a hung bus). Real I2C timing,
 pull-ups and the NACK behaviour of a real chip are not verified until M13.
 
 ## M3: physics and animation
@@ -107,7 +107,7 @@ C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests are in
 | REQ-MOD-003 | U | `test_ctrl.c`: `test_REQ_MOD_003_zero_outside_nominal` · `test_ppu_mon.c`: `test_REQ_MOD_003_commands_follow_the_mode` | Zero in BOOT, SAFE and LOW_POWER, and from the first tick after a SAFE command |
 | | S | `REQ-MOD-003: only zero commands before NOMINAL, and from the next cycle after SAFE` | Every command on the bus |
 | REQ-PPU-001 | U | `test_ppu01.c`: `test_REQ_PPU_001_*` · `test_ppu_mon.c`: `test_REQ_PPU_001_*` · `test_hk.c`: `test_REQ_PPU_001_hk_sid1_ppu_fields` · `link/hk.test.ts`: `REQ-PPU-001: …` | Exact frames from the datasheet, status order, last valid reply kept; one exchange per tick, after the sensor read; HK offsets 28–39, encoded and decoded |
-| | S | `REQ-PPU-002, REQ-PPU-001: READ_ID at boot, then one SET_THRUST every CTRL_PERIOD`, `REQ-PPU-001: a PPU-01 fault is reported…`, `REQ-PPU-001: BAD_CRC keeps the last valid reply…` | 100 ms ± 1 ms in SAFE and NOMINAL; status, fault code, error count and recovery; a lost PPU-01 stops by its own timeout |
+| | S | `REQ-PPU-002, REQ-PPU-001: READ_ID at boot, then one SET_THRUST every CTRL_PERIOD`, `REQ-PPU-001, REQ-FDIR-003: a PPU-01 fault is reported…`, `REQ-PPU-001: BAD_CRC keeps the last valid reply…` | 100 ms ± 1 ms in SAFE and NOMINAL; status, fault code, error count and recovery; a lost PPU-01 stops by its own timeout |
 | REQ-PPU-002 | U | `test_ppu01.c`: `test_REQ_PPU_002_*` · `test_ppu_mon.c`: `test_REQ_PPU_002_*` · `link/hk.test.ts`: `REQ-PPU-002, REQ-CTL-003: describes the M4 events` | Exact frame, wrong identifier, all-0 and all-1 replies, each checksum bit; event, NOMINAL refused, no thrust command, both devices missing, reset |
 | | S | `REQ-PPU-002: no device at boot…`, `REQ-PPU-002: wrong identifier at boot…` | Event, NOMINAL rejected, only `READ_ID` on the bus even once the device works again, and a ping still answered |
 | Device and bus | D | `devices/ppu01.test.ts` (11 tests), `devices/spi-bus.test.ts` (11 tests) | The model against `docs/devices/ppu01.md`; the adapter driven through the RP2040 registers: chip select, an undriven pin, and wrong SPI settings |
@@ -126,6 +126,56 @@ the CSn pull-up. rp2040js has no SPI timing, so no test can see them. The closed
 has no message delays between threads. The browser check does, but only over a few seconds.
 It also does not judge the layout.
 
+## M5: faults and environment
+
+C tests are in `fw/tests/unit/` and TS tests in `web/tests/`. **S** tests are in
+`web/tests/fdir-system.test.ts`, except the storm and clog tests in
+`web/tests/closed-loop-system.test.ts`. The U tests in `test_fdir.c` run the whole application
+(`obsw`) with fake buses.
+
+| Requirement | Level | Tests | What they check |
+|---|---|---|---|
+| REQ-FDIR-001 | U | `test_fdir.c`: `test_REQ_FDIR_001_every_reason_at_the_limit`, `…_mixed_reasons_and_consecutive_only`, `test_limits_are_parameters` | Each of the five non-stuck statuses: nothing at 2 failures, event then SAFE at 3, and zero commands from the first. Mixed reasons add up; a valid value restarts the count |
+| | S | `REQ-FDIR-001, REQ-FDIR-002, REQ-FDIR-005: … gives SAFE at the third read, then recovers` (NACK, fault flag, out of range) | The cycle of the reaction, on the bus; NOMINAL rejected, then accepted, with no automatic return to it |
+| | S | `REQ-FDIR-001: a hung I2C bus gives real SDK timeouts, SAFE, and a responsive firmware` | Status `TIMEOUT` from the real SDK, still 10 Hz, CPU use below 5 %, ping within `PING_MAX_DELAY`, and recovery once the bus is released |
+| REQ-FDIR-002 | U | `test_dens_mon.c`: `test_REQ_FDIR_002_stuck_limit_and_recovery`, `…_failed_reads_do_not_change_the_count`, `…_out_of_range_resets_the_count` · `test_fdir.c`: `…_stuck_goes_to_safe` | Samples 49 and 50, recovery with a change of 1 pg/m³, and the counting rule of `dens01.md` §5; SAFE at sample 52 |
+| | S | `REQ-FDIR-002: a stuck sensor…`, `REQ-FDIR-002: a noisy sensor is not a fault…` | Every command against its sample number. 20 s of ±20 % noise: no event, still NOMINAL |
+| REQ-FDIR-003 | U | `test_fdir.c`: `test_REQ_FDIR_003_ppu_fault` | First reply, event contents, no second event for a new code, and invalid replies not counted |
+| | S | `REQ-FDIR-003, REQ-FDIR-005: PPU-01 … gives SAFE in the next cycle, then recovers` (three codes) | The cycle of the reaction, on the bus; the fault code in the event and in HK |
+| REQ-FDIR-004 | U | `test_fdir.c`: `test_REQ_FDIR_004_link_fault` | 2 and 3 failures, with invalid replies and rejected commands mixed |
+| | S | `REQ-FDIR-004, REQ-FDIR-005: PPU-01 … gives SAFE at the third exchange, before the device timeout…` (disconnected, corrupted replies) | On the bus; also `REQ-PPU-001: BAD_CRC…` in `ppu01-system.test.ts`: SAFE's zero command arrives before the device timeout |
+| REQ-FDIR-005 | U | `test_fdir.c`: all tests named `test_REQ_FDIR_005_*`, `test_reset_clears_the_faults` · `test_hk.c`: `test_REQ_FDIR_005_hk_sid1_active_faults` · `link/hk.test.ts`: `REQ-FDIR-005: …` | 9 and 10 good cycles, flapping, one event in SAFE, separate link and PPU faults, a failed boot check not monitored, and NOMINAL still refused after another fault ends; HK in the same cycle, encoded and decoded |
+| | S | `REQ-FDIR-005: in SAFE, a fault is reported once…`, `REQ-FDIR-005: a fault present at boot…` | Two faults at once; a boot check failure instead of a fault |
+| REQ-FDIR-006 | U | `test_fdir.c`: all tests named `test_REQ_FDIR_006_*` | The exact 90 % limit, cycles 9 and 10, 5 low cycles in the longest ramp, zero commands, invalid replies, and leaving NOMINAL |
+| | S | closed loop: `REQ-FDIR-006: with a 50 % clog…`, `…with a 30 % clog…` | Over one orbit with 50 %: one event, still NOMINAL, and 24 to 27 % of the SAFE altitude loss. With 30 %: no event, and altitude held |
+| REQ-CTL-002 | S | closed loop: `REQ-CTL-002: in a full storm…` | Over one orbit: command at 6 000 µN, a loss of 85 to 115 m (predicted: about 100 m), and no fault |
+| REQ-CTL-003 | U | `test_ctrl.c`: `test_REQ_CTL_003_limit_is_a_parameter` | The limit, its 110 % and the event follow `DENSITY_MIN` |
+| Modes and parameters | U, S | `test_mode.c`: `test_REQ_FDIR_fault_goes_to_safe` · `test_params.c` (4 tests) · `ICD §8.2: the limits can be read and changed by TC` | Only NOMINAL changes to SAFE; every default and limit in the ICD; all-or-nothing writes |
+| Devices and physics | D, Unit | `devices/dens01.test.ts` and `devices/ppu01.test.ts` (5 new tests), `board.test.ts` (10 tests), `physics/model.test.ts` (6 new tests), `ui/faults-panel.test.ts` (1 test) | Fault modes, the air limit under the ramp, one fault at a time per device, the exact storm curve, the 1.494 ratio, and density in range during a storm |
+| Worker and page | Manual | `make browser-check` (Chrome and Firefox) | With the real controls: clog, sensor fault, PPU-01 fault, a fault kept across a firmware reset, and a storm |
+
+**Existing tests changed at M5**, as listed in the approved plan: three in `ppu01-system.test.ts` (the fault
+reactions did not exist at M4), one fake value in `test_mode.c`, the HK length and arguments, the
+new HK field in exact comparisons, and `params_init()` in two `setUp()` functions. In the "zero in each cycle"
+test, each fault now lasts 2 cycles instead of about 5, because 3 cause SAFE. The closed-loop test
+now includes the air limit, also as planned. One change was not on the list: `setup()` in
+`devices/ppu01.test.ts` also passes an air limit (none by default), for the new test. No check
+changed.
+
+**Deliberate bugs (2026-11-29, manual, in a throwaway copy).** Each of these 13 made at least one
+test or check fail:
+
+| Bug | Caught by |
+|---|---|
+| Limit off by one; fault cleared by one good cycle; `MODE_CHANGED` before its cause; NOMINAL allowed during a fault; the end of another fault unblocks a failed boot check; failed boot check still monitored; shortfall switches to SAFE | host and system tests |
+| A NACK resets the stuck count; shortfall compared with the current command; `BAD_CRC` counts as good for a PPU-01 fault | host tests only |
+| PPU-01 ignores the air limit; the storm does not change the density | device or physics unit tests, and closed-loop tests |
+| The worker does not apply the faults to the new board after a reset | browser check only (tried in Chrome) |
+
+**Not verified:** real I2C timeouts and bus recovery (M13). The hung-bus test shows how the SDK and
+the firmware behave in rp2040js, not how a real bus recovers. The closed-loop tests still have no
+message delays between threads, and the browser check only covers a few seconds at a time.
+
 ### How the C suite reads the JSON vectors
 
 The host Unity build does not parse JSON. `tools/vectors/to-c-header.mjs`
@@ -134,6 +184,13 @@ before the build, and fails on any field it does not know. That way both
 suites read the same source files, and nobody copies a vector by hand.
 
 ## Requirement review history
+
+- 2026-11-29, M5 review, accepted with the M5 plan and applied in requirements v0.5 and
+  ICD v0.6: one counter for every failed sensor read, whatever the reason (REQ-FDIR-001), a counting
+  rule for stuck values (002), one valid reply is enough for a PPU-01 fault (003), PPU-01 link loss (004, new), when a
+  fault ends and what it blocks (005, new), and thrust shortfall (006, new). A shortfall is
+  only reported, although `CLAUDE.md` §4 says that any detected fault leads to SAFE ("to be
+  confirmed" in the requirements): in SAFE, the satellite would fall faster.
 
 - 2026-11-29, M4 review, accepted with the M4 plan and applied in requirements v0.4 and
   ICD v0.5: PPU-01 boot check (REQ-PPU-002, and REQ-PPU-001 applies after it); REQ-MOD-003

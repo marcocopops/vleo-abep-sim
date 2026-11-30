@@ -1,5 +1,143 @@
 # DEVLOG
 
+## 2026-11-29: M5 Faults and environment
+
+Branch `m5-faults-environment`, not pushed. The final checks and this entry are from 2026-12-01.
+
+### Done
+- **Docs:** requirements v0.5 (REQ-FDIR-001 to 003 reworded, 004 to 006 new), ICD v0.6, `dens01.md`
+  and `ppu01.md` v0.2, `docs/physics.md` v0.3 (§3.1 storm, §9 intake), the M5 part of
+  `docs/verification.md`, `docs/emulator-support.md` (hung I2C bus) and both READMEs.
+- **Firmware:** new `app/fdir` (fault detection), stuck-value check in `dens_mon`, and a table in
+  `params` with four new parameters. HK SID 1 goes from 40 to 44 bytes (`active_faults`). Five new
+  events. Size: 21.4 KB text and 3.4 KB bss. No allocator or ROM lookup is linked (checked with
+  `nm`), and the unchanged ROM-usage test still finds no ROM access.
+- **Web:** stuck, noisy and out-of-range sensor, thrust limited by the collected air, a solar storm
+  and a clogged intake in the physics, and an **Environment and faults** panel. Faults stay
+  across a firmware reset.
+- **Results on the real firmware (system tests, one full orbit in NOMINAL):**
+
+  | Conditions | Altitude change | Predicted |
+  |---|---|---|
+  | Normal | −0.08 m | about 0 |
+  | Full storm | −103.3 m | about −100 m |
+  | 50 % clog | −303.4 m (25.0 % of the SAFE loss) | 25.3 % of it |
+
+- `make check` (firmware and host tests rebuilt from scratch): exit 0. 19/19 host test
+  executables, 209/209 Vitest tests (44 new), all 55 vectors checked by both suites, web build
+  OK, zero compiler warnings (only the known TinyUSB CMake message).
+- `make browser-check`: PASS in headless Chrome 156 and Firefox 158, at 1.00× real time, with no
+  new console messages. With a 60 % clog, thrust was 0.598 of drag in both, as `physics.md` §9
+  predicts (1.494 × 0.4). All the earlier steps and checks are unchanged. An earlier run on the
+  same page also printed PASS for both, but its background task lost the exit code, so I ran
+  it again in the foreground.
+- **Looked at the page** in headless Chrome screenshots (1280 px and 390 px wide) with a storm, a
+  clog and a sensor fault active. Two layout problems, now fixed: the panel's note was split by its
+  `<em>`, and the controls were laid out 3 + 1.
+- **Deliberate bugs:** 13, in a throwaway copy, all caught (list in `docs/verification.md`).
+  Three were caught only by host tests, and one only by the browser check.
+
+### Decisions
+Accepted by Marc-Antoine with the M5 plan (defaults of Q1–Q7, no objection):
+- **One counter for every failed sensor read**, whatever the reason. NACK, timeout, `FAULT` and
+  `NOT_READY` do not change the stuck count, so an occasional NACK cannot hide a stuck sensor.
+- **A fault ends after 10 good cycles in a row.** Until then NOMINAL is refused, and its end never
+  changes the mode.
+- **PPU-01 link loss** (3 failed exchanges in a row) also leads to SAFE.
+- **A thrust shortfall is only reported**, although CLAUDE.md §4 says that any detected fault leads
+  to SAFE. In SAFE, the satellite would fall faster.
+- **DENS-01 is upstream of a clog.** Behind it, the sensor could not tell a clog from thin air.
+- **Four limits are parameters.** `THRUST_MAX`, the drag constant, the clear limit and the shortfall
+  values stay compile-time constants.
+- **Demo values:** storm ×2 with a 600 s time constant; intake η 0.4, 0.16 m² and 40 km/s; noise
+  ±20 %, with no reaction from the firmware.
+- **I2C bus recovery moves to M13.** rp2040js has no SDA/SCL levels, so it could not be tested.
+- **The list of changes to existing tests.** One change was not on it: `setup()` in
+  `devices/ppu01.test.ts` now also passes an air limit (none by default), for the new test. No
+  check changed.
+
+Made during implementation:
+- **I had weakened a test, and fixed it before the commit.** My first version of the `BAD_CRC`
+  change checked "commands still arrive" after 1 s, when the device timeout would also have
+  stopped the thrust. It would have passed even if no command arrived. It now measures the
+  output 490 ms after the last good exchange, before that timeout, as the plan required. With a
+  disconnected device instead, it fails.
+- **Link health also looks at the `CMD_ERR` flag.** The driver reports `FAULT` before
+  `CMD_REJECTED`, so the status alone would hide a rejected command during a fault.
+- **A change made while paused updates the thrust on the page at once:** the worker sends a
+  `time` message.
+- After **Reset firmware**, the console says which conditions are still active.
+- Controls use `autocomplete="off"`. Browsers can restore form values on reload, and the page
+  could then show a fault that is not active.
+
+### Emulator findings
+- **A hung I2C bus can be tested.** If the address phase never finishes, the real SDK times out
+  (2 ms per cycle). The firmware reports `TIMEOUT`, goes to SAFE at the third read and answered
+  a ping in 1.2 ms. Once released, the next read works with no bus recovery. This does not show
+  what a real bus would do (M13).
+- The SDK's I2C read has one wait without a timeout (`i2c_get_write_available()`). From reading
+  the sources, our reads should not get stuck there: each transfer starts with an empty FIFO
+  (see `docs/emulator-support.md`). To confirm on hardware (M13).
+
+### Concepts introduced (for interview prep)
+- **FDIR** (fault detection, isolation and recovery): *detect* that something is wrong, *isolate*
+  the faulty part (here, separate bits for the sensor, the unit, its link and the thrust), then
+  *recover*. Here the firmware only makes the system safe. Returning to NOMINAL is the
+  operator's decision.
+- **Debouncing and latching:** N bad cycles in a row start a fault, and M good ones end it. In
+  between, it stays active (latched). A glitch does not stop the thrust, and each fault gives one
+  event when it starts and one when it ends, even if it flaps in between. The cost is N cycles of
+  delay. Consecutive counts also have a blind spot: a sensor that fails 2 reads out of 3 never
+  triggers a fault.
+- **Fail-safe or fail-operational:** fail-safe means stopping in a safe state. Fail-operational
+  means continuing, perhaps with reduced performance. The choice depends on which is worse. With a
+  wrong density, thrust cannot be trusted, so stop. With a clogged intake, reduced thrust is
+  still better than none.
+- **Stuck values and false alarms:** a stuck value looks valid, so finding it needs history. The
+  check only works because a healthy sensor is always noisy. In the worst case (noise of ±1 LSB), a
+  sample repeats the previous one about half the time, so 50 in a row has a probability of
+  about 0.5⁴⁹ ≈ 2e-15. A sensor with too little noise would give false alarms.
+- **No information is not good news:** a reply with a bad CRC says nothing about the PPU-01 fault
+  flag, so it counts as neither good nor bad. Counting it as good could end a real fault.
+- **Compare a measurement with the command it answers:** `MEAS` is latched before the new command
+  acts, so it answers the previous one. The limit must also be longer than the slowest normal
+  ramp (5 low cycles here, for a limit of 10).
+- **Clock stretching and bus recovery:** an I2C target can hold SCL low to slow the controller
+  down. If it never lets go, a timeout stops the firmware from waiting forever, but does not free
+  the bus. If a target holds *SDA* low instead (for example because the controller was reset
+  during a read), the usual recovery is up to nine SCL pulses, until it releases SDA, then a STOP.
+- **Table-driven parameters:** the limits are `const` data in flash and the values are in RAM. One
+  function checks every parameter, and a new one needs an ID and one line in the table.
+- **Exact discretisation:** the storm uses `1 − e^(−dt/τ)`, the exact solution over one step. With
+  Euler (`dt/τ`), the level would depend on the step size.
+- **Deliberate bugs (mutation testing):** a passing test only proves something if it fails when
+  the code is wrong. The new C tests passed first time, so this check mattered.
+
+### Open issues
+- **Owner review needed:** the final wording of requirements v0.5, ICD v0.6 (§16), `dens01.md` and
+  `ppu01.md` v0.2, and `docs/physics.md` v0.3. Still waiting: ICD §13 to §15.
+- **CLAUDE.md §4** still says that any detected fault leads to SAFE. The shortfall is now an
+  exception. Claude did not edit the file: that is for Marc-Antoine to decide.
+- **Not detected:** sensor noise, a sensor that never fails 3 times in a row, and a clog below
+  about 40 % (above about 33 %, thrust is already up to 10 % too low). These are the values
+  when the command equals the drag.
+- **A stuck sensor is used for about 5 s** (7.5 simulated minutes) before it is detected. Drag can
+  change by up to about 16 % in that time, and by more while a storm starts or ends.
+- The storm and intake values are demo values. The power the thruster would need is not
+  modelled (M7).
+- **The drag constant** is still in two places (firmware and `config.ts`).
+- The page was only looked at in headless Chrome, not in Firefox or on a real phone. At 390 px,
+  the "DENS-01" label wraps at its hyphen.
+- `.vscode/` is untracked and was left alone.
+- Carried over: the `bootromB1` replacement (blocks M6), the project license, the newlib and uPlot
+  notices (M6), I2C bus recovery (now M13), SPI and I2C timing on a real Pico (M13), the
+  re-entry display (never seen in a browser), and no table view of the charts.
+
+### Next step
+M6, polish and deploy. **Blocking:** replace `bootromB1` with our own MIT-licensed stub, using the
+list in `docs/emulator-support.md`. Then the license decision, third-party notices, README EN/ES
+with a GIF, About panel, `docs/architecture.md`, CI, the homelab deploy and the GitHub Pages mirror.
+
 ## 2026-11-29: M4 Closed loop (PPU-01)
 
 Branch `m4-closed-loop`, not pushed.
