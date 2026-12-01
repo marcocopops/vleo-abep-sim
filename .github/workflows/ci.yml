@@ -1,0 +1,28 @@
+# Runs `make check` in the pinned Docker image, as on a developer's machine.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Read-only: this workflow also runs the code of pull requests.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # Actions are pinned by commit: a tag can be moved to other code, a commit cannot change.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the dev image
+        run: make image
+      - name: make check
+        run: make check
