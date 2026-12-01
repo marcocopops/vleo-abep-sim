@@ -21,7 +21,7 @@ FW_BUILD_ID = $(shell h=$$(git rev-parse --short=8 HEAD 2>/dev/null) && echo 0x$
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check notices notices-check objects-check dist-check deploy deploy-dry-run web-deps web-dev web-build web-test browser-check check clean
+.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check notices notices-check objects-check dist-check deploy deploy-dry-run web-deps web-dev web-build web-test browser-check demo-gif check clean
 
 image: $(STAMP)
 
@@ -141,6 +141,12 @@ deploy-dry-run:
 	@test -n "$(DEPLOY_TARGET)" || { echo "DEPLOY_TARGET is not set (docs/publishing.md)" >&2; exit 2; }
 	$(MAKE) dist-check
 	$(DEPLOY_RSYNC) --dry-run -- web/dist/ "$(DEPLOY_TARGET)"
+
+# Record docs/media/demo.gif. Needs Google Chrome and Pillow on the host.
+# The firmware version it shows is "demo", because a commit hash would go out of date.
+demo-gif: FW_VERSION = demo
+demo-gif: fw web-build
+	python3 tools/demo-gif/record.py $(IMAGE)
 
 ## Aggregate ----------------------------------------------------------------
 
