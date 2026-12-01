@@ -74,6 +74,20 @@ describe('boot ROM stub: code, on the emulated CPU', () => {
     expect(mcu.core.PC).toBe(handler + 2);
   });
 
+  // rp2040js ignores the Thumb bit of a BX address, so booting cannot check it. A real
+  // Cortex-M0+ would fault without it.
+  it('reset jumps to boot2 with the Thumb bit set, and LR = 0', () => {
+    const { core } = new Machine(bootrom, new Uint8Array(0)).mcu;
+    core.LR = 0x20000101;
+    core.reset();
+    for (let i = 0; i < 3; i++) core.executeInstruction(); // up to the jump
+    expect(u16(core.PC)).toBe(0x4700); // bx r0
+    expect(core.registers[0]).toBe(0x10000001);
+    expect(core.LR).toBe(0);
+    core.executeInstruction();
+    expect(core.PC).toBe(0x10000000);
+  });
+
   it('the real firmware boots from the reset vector, whatever LR was before', () => {
     const g = new Ground(loadFirmware());
     const { core } = g.machine.mcu;
