@@ -1,7 +1,8 @@
 # Verification matrix
 
 Maps each requirement of `docs/requirements.md` to the tests that verify it.
-Status: **M1 to M5 implemented.** All tests below exist and pass (`make check`).
+Status: **M1 to M5 implemented, M6 open.** All tests below exist and pass (`make check`). For M6, CI on
+GitHub, GitHub Pages and the homelab deploy have not run yet.
 
 ## Tagging convention
 
@@ -175,6 +176,38 @@ test or check fail:
 **Not verified:** real I2C timeouts and bus recovery (M13). The hung-bus test shows how the SDK and
 the firmware behave in rp2040js, not how a real bus recovers. The closed-loop tests still have no
 message delays between threads, and the browser check only covers a few seconds at a time.
+
+## M6: polish and deploy
+
+M6 adds no firmware requirement, and `fw/` does not change.
+
+| Subject | How | What is checked |
+|---|---|---|
+| Boot ROM stub | `web/tests/bootrom.test.ts` (8 tests) | Vectors with their Thumb bits, magic number, version 0, empty tables, nothing after the stub. On the emulated CPU: the lookup, the fault loop, the exact jump to boot2 with `LR` = 0. The **real firmware** boots from the reset vector after `LR` was set to another value |
+| | `make bootrom-check` | `bootrom.ts` matches its assembly source |
+| | `first-light.test.ts` (only the ROM's name changed) | The firmware still does not use the ROM. The positive control still detects ROM use |
+| | Manual, 2026-12-02 | Same `firmware.bin` SHA-256 just before and just after the swap, with the same version string |
+| Licenses | `make notices-check`, `make objects-check` | The notices match the pinned sources. Every third-party object in flash or RAM has been reviewed, and the objects found cover at least 90 % of the firmware |
+| Built site | `make dist-check` | Required files, file types, license text, and no old boot ROM (its name, or its first words as numbers or bytes) |
+| Page | `make browser-check` (manual) | The About panel, and both license files loaded through its links. At `/` in Chrome and Firefox, and in a sub-folder in Chrome |
+| Deploy | Manual, to a **local** folder | The dry run copies nothing. The deploy copies `web/dist` and keeps an unrelated file. No target: it stops |
+| Publishing copy | Manual rehearsal, nothing pushed | 62 commits, the same authors, dates and messages, and no old image found by the script or by `git log -S`. `make check` passes on the latest commit at that point, M5, M4, M2 and the last M0 commit |
+| CI | Local preparation only | All the steps of `make check` pass as user 1001. The workflow files are valid YAML, and their permissions and pinned commits were checked |
+
+**Deliberate problems (2026-12-02, manual, in a throwaway copy).** All 20 were caught:
+
+| Problem | Caught by |
+|---|---|
+| In the stub: the reset vector without its Thumb bit or pointing to the wrong code, `LR` not set to 0, a lookup that returns a value, version 1, extra data, a fault loop that does not stop | `bootrom.test.ts` |
+| In the stub: the jump to boot2 without its Thumb bit | **Missed at first:** rp2040js ignores that bit, so the firmware still booted. Caught by a test added because of this |
+| An out-of-date `bootrom.ts` | `bootrom-check` |
+| Out-of-date notices; a changed license in a dependency | `notices-check` |
+| An unreviewed linked object | `objects-check` |
+| In `web/dist`: the old ROM (its name, or its first words in hexadecimal, decimal or raw bytes), missing notices, a source map, the wrong license text, an empty firmware | `dist-check` |
+
+**Not verified:** CI on GitHub, GitHub Pages, the homelab server, and how the Mermaid diagrams look.
+The old-ROM check in `dist-check` looks for known patterns, so it would not find an altered or
+compressed copy. The stub has only been tested in rp2040js, and is only meant for it.
 
 ### How the C suite reads the JSON vectors
 

@@ -42,14 +42,21 @@ read in the source, not yet exercised; **missing** = not emulated.
   load the raw `.bin` at flash offset 0 (`web/src/emu/machine.ts`).
 - **Entry point:** like the rp2040js demos (`demo/emulator-run.ts`), we set `core.PC = 0x10000000`
   and start in boot2 in flash, skipping the ROM's flash-boot path.
-- **Cold boot does not work** (verified, 2026-11-28): starting from the ROM reset vector
-  (PC `0xEE`), the ROM parks in WFE at `0x32` after 26 instructions. Just before that it reads
-  VREG_AND_CHIP_RESET offset 0x8 (CHIP_RESET), which rp2040js does not implement, so the read
-  returns `0xFFFFFFFF`. That is the likely cause; it was not investigated further. Consequence:
-  the `PC = 0x10000000` start is required, and a watchdog reboot (M9) must use it too. The
-  shortcut lives in `web/` only.
+- **Booting from the reset vector works with our stub** (verified, 2026-12-02): its reset code sets
+  `LR` to 0 and jumps to boot2, and the real firmware boots (`web/tests/bootrom.test.ts`). A
+  watchdog reboot (M9) can use this path. The app still starts at boot2 directly.
+- **With the RP2040-B1 image used until M6, cold boot did not work** (verified, 2026-11-28): from its
+  reset vector (PC `0xEE`), the ROM stopped in WFE at `0x32` after 26 instructions. Just before, it
+  read VREG_AND_CHIP_RESET offset 0x8 (CHIP_RESET), which rp2040js does not implement, so the read
+  returned `0xFFFFFFFF`. That is the likely cause; it was not investigated further.
+- **The Thumb bit of a `BX` address is ignored** (verified, 2026-12-02): `BXWritePC()` does `address & ~1`
+  (`dist/esm/cortex-m0-core.js`), but a real Cortex-M0+ faults if bit 0 is 0. Booting in the emulator
+  cannot find this error, so a test checks the stub's exact jump address.
 
-## ROM usage (specification for our own bootrom stub, blocking for M6)
+## ROM usage (specification of our boot ROM stub)
+
+*Measured at M0 with the RP2040-B1 image. With our stub, used since M6, the firmware still does not use
+the ROM: the same test passes (2026-12-02). What the stub contains: ADR 0003.*
 
 Firmware is built with `pico_set_{float,double,mem_ops,bit_ops}_implementation(vleo_fw compiler)`
 (`fw/CMakeLists.txt`). Two independent methods agree:
@@ -67,15 +74,15 @@ Firmware is built with `pico_set_{float,double,mem_ops,bit_ops}_implementation(v
 zero data reads from the ROM** by code outside it. A positive-control test (a hand-assembled
 program that reads `0x14` and calls `rom_table_lookup`) shows that the tracer does detect both.
 
-**Therefore the stub must provide, for the current firmware:**
+**The stub therefore had to provide, for the current firmware:**
 
 | ROM address | Content | Why |
 |---|---|---|
 | `0x0000` | Initial SP = `0x20041F00` (same as the real ROM) | Read by rp2040js `core.reset()`. boot2 runs on this stack before crt0 sets its own |
-| `0x0004` | Reset vector | Read by `core.reset()`, unused on our `PC = 0x10000000` path. A real stub should point it at code that boots from flash, or at a WFE loop |
+| `0x0004` | Reset vector | Read by `core.reset()`, unused on our `PC = 0x10000000` path. The stub points it at code that starts boot2 |
 | everything else | not used | — |
 
-Recommended extras, so the stub behaves sanely if the firmware grows: the header the real ROM has
+It also has these extras, in case the firmware changes (with version 0, see ADR 0003): the header the real ROM has
 after the vectors (`pico-bootrom-rp2040` `bootrom/bootrom_rt0.S`): `'M','u'` magic, compatibility
 byte and version byte at `0x10`–`0x13`, and an empty function table and data table (pointers at `0x14`/`0x16`,
 each pointing at a 0 terminator) plus a `rom_table_lookup` at `0x18` that returns 0. With those, an

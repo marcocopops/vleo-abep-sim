@@ -1,5 +1,137 @@
 # DEVLOG
 
+## 2026-12-02: M6 Polish and deploy (open: needs the publishing steps)
+
+Branch `m6-polish-deploy`, created from `m5-faults-environment` because M5 is not merged yet. Not pushed.
+**Merge M5 first, then M6.**
+
+**M6 is not finished.** Everything that can be done locally is done. CI on GitHub, GitHub Pages and
+the homelab deploy have **not run**. They need Marc-Antoine's steps (`docs/publishing.md`).
+
+### Done
+- **Boot ROM (the blocking part):** the RP2040-B1 image is replaced by our own 52-byte MIT stub, in
+  Thumb assembly (`web/bootrom/`, ADR 0003). The ROM-usage test passes unchanged with it. Built with the
+  same version string just before and just after the swap, `firmware.bin` has the same SHA-256. `fw/`
+  has no changes.
+- **Licenses:** MIT for the project (Marc-Antoine's choice). `THIRD-PARTY-NOTICES.txt` is generated
+  from the pinned sources and served with the site. `make check` now also runs `bootrom-check`,
+  `notices-check`, `objects-check` and `dist-check`.
+- **Page:** an About panel (real and simplified parts, licenses), linked from the header.
+- **Docs:** `docs/architecture.md`, `docs/publishing.md`, README in English, and a draft in
+  Spanish **waiting for Marc-Antoine's validation**. A 15 s GIF (0.60 MB), recorded at real speed.
+- **CI and Pages workflows:** least privilege, with GitHub's own actions pinned by commit. Pages is
+  off until `PAGES_ENABLED` is `true`.
+- **Deploy:** `make deploy` and `make deploy-dry-run` (`rsync`, never with `--delete`). The target
+  stays out of the repository.
+- `make check` (firmware and host tests rebuilt from scratch): exit 0. 19/19 host test
+  executables, 217/217 Vitest tests (8 new), all 55 vectors checked by both suites, 34 linked
+  third-party objects reviewed, zero compiler warnings (only the known TinyUSB CMake message).
+  No allocator or ROM lookup is linked (checked with `nm`).
+- `make browser-check`: exit 0 in headless Chrome 156 and Firefox 158, at 1.00× real time. The
+  earlier checks are unchanged, and new ones cover the About panel and license files. The same check
+  also passed in Chrome with the site in a sub-folder (`/vleo-abep-sim/`), as on GitHub Pages.
+- **Local deploy:** the dry run copied nothing. The deploy copied all 7 files, identical to
+  `web/dist`, and kept an unrelated file. Without a target, both commands stop.
+- **Publishing rehearsal, with nothing pushed:** 62 commits copied without the old image, with the
+  same authors, dates and messages. `git` finds no trace of the image in the copy. A second
+  copy had the same hashes. There, `make check` passes on the latest commit at that point, M5,
+  M4, M2 and the last M0 commit. On the first commit with the old image, it fails as in the original,
+  because that commit has no tests yet.
+- **CI preparation:** all the steps of `make check` pass as user 1001 without an account in the
+  image, like the usual user of GitHub's runners.
+- **Deliberate problems:** 20 in a throwaway copy, all caught (`docs/verification.md`). One was missed
+  at first, which led to a new test (see below).
+- **Looked at** the About panel (1280 and 390 px wide, headless Chrome) and at frames of the GIF.
+
+### Decisions
+Accepted by Marc-Antoine with the M6 plan (defaults of Q1–Q7):
+- MIT for the whole repository.
+- The repository stays private, and its history is not changed. The public version will be a
+  rewritten copy in a new repository.
+- Claude prepares everything locally. Marc-Antoine does everything that goes outside this machine.
+- The app still starts at boot2. A new test covers the stub's reset vector. It replaces
+  `make coldboot-experiment`, which looked for text that has not been sent on UART0 since M1.
+- No image cache in CI for now. No `--delete` in the deploy.
+- In the existing tests, only the ROM's name changed. No checks changed.
+
+Made during implementation:
+- **ROM version 0, not 1 as in the plan.** In the SDK, 1 means RP2040-B0. Its ROM float setup would then
+  copy a table from the address our lookup returns, which is 0. Version 0 skips the copy.
+- **The stub is not described as a clean-room implementation.** At M0, Claude read the ROM's header
+  source and saw the first words of the image. ADR 0003 says so.
+- **Two licenses had not been recorded:** `printf` (MIT, Marco Paland), part of the SDK code in the
+  firmware, and Vite's module loading helper (MIT), in the page script.
+- **The first GIF was misleading.** Its automatic palette had merged rare colours: drag had the
+  model's colour. The palette now includes the page's main colours, and the script stops if one
+  that matters in the scene is missing.
+- **The Pages workflow does not use `configure-pages`:** the site's paths are relative.
+- **A script makes the public copy,** because a long list of manual git commands would be easy to
+  get wrong. It only reads this repository. It checks first that its search finds the old
+  image, so finding nothing in the copy means something.
+- **⚠ A trap in the publishing steps:** if the new repository takes the old one's name, `origin` in the old
+  clones points to the public repository, and a normal push could publish the old image. The
+  checklist says to change `origin` first, then to work only in a fresh clone.
+- **`make clean` does not delete the generated `web/public/LICENSE.txt`.** A safety check in Claude
+  Code blocked the command that contained this edit, so Claude left the target as it was. The file
+  is harmless: git ignores it, and it is copied again when `LICENSE` changes.
+
+### Emulator findings
+- **rp2040js ignores the Thumb bit of a `BX` address** (`BXWritePC`: `address & ~1`). The stub
+  booted without that bit in its jump to boot2, but a real Cortex-M0+ would fault. **Booting in the
+  emulator cannot check it.** A test now checks the exact address.
+- The firmware boots from the stub's reset vector. The cold boot that failed at M0 used the old
+  image, which stopped soon after reading a register that rp2040js does not have.
+
+### Concepts introduced (for interview prep)
+- **Vector table and Thumb bit:** at reset, a Cortex-M0+ loads SP from word 0 and PC from word 1. It
+  only runs Thumb code, so bit 0 of an address loaded by `BX` or from the vector table must be 1. This
+  bit selects the instruction set, and is not part of the address. If it is 0, the CPU faults.
+- **RP2040 boot:** the ROM loads boot2 (256 bytes) from flash, checks its CRC and runs it. boot2 sets
+  up the flash interface so that code can run directly from flash. It then loads the firmware's
+  vector table, and `crt0` prepares memory and calls `main()`. `LR` = 0 tells boot2 that the ROM started it.
+- **Linker script and map:** the script decides where each section goes (here, the vector table at
+  address 0). The map shows what was linked and where. It also lists objects that were considered, then
+  dropped, so a license check must look only at what takes up memory.
+- **Independent implementation and clean room:** in a strict clean room, the people writing the code
+  have not seen the original. Writing independent code after seeing part of it can be legitimate, but
+  it must not be called a clean room.
+- **Permissive licenses have conditions:** MIT and BSD notices must go with the copies, including the
+  scripts of a web page and a firmware binary. libgcc is under the GPL, but the GCC Runtime Library
+  Exception allows this use.
+- **Git history is part of what you publish:** deleting a file does not remove it from old commits.
+  Rewriting them changes the hash of each changed commit and of every commit after it. After a
+  force-push, the server can still keep the old ones.
+- **Least privilege in CI:** pull requests run code from other people, so CI only has read access. Only the
+  deploy job can publish, and it runs no code from the repository. Actions are pinned by commit, because
+  a tag can be moved.
+- **What an emulator cannot show:** a test on an emulator only proves what it models. Where it is more
+  tolerant than the chip, as with the Thumb bit, check the exact value.
+
+### Open issues
+**For Marc-Antoine, to finish M6** (`docs/publishing.md`):
+1. Merge M5, then M6. Validate `README.es.md`, and review the text of the About panel and of the README.
+2. Make the public copy, and push it to a new repository. **Follow the order in the checklist.**
+3. Check that CI passes there, then make it public and turn on Pages.
+4. Create `deploy.mk`, then run `make deploy-dry-run` and `make deploy`.
+5. Once the addresses are known, add them to the READMEs and the About panel, with a CI badge.
+
+Also open:
+- **The old image is still in this repository's history.** It must stay private.
+- **Layering:** `hal_uart` uses the ring buffer in `services/`, an exception to "dependencies point
+  down only" in CLAUDE.md §4. Documented, not changed.
+- **CLAUDE.md** (not edited): the §7 layout does not have the new files (such as `LICENSE`,
+  `web/bootrom/` and `pages.yml`), and the §8 table does not have the new targets. §4 still says that
+  any detected fault leads to SAFE (see M5).
+- The Mermaid diagrams in `docs/architecture.md` have not been rendered. Check them on GitHub.
+- The page was only looked at in headless Chrome, not in Firefox or on a real phone.
+- Carried over: the M5 document reviews, ICD §13 to §15, its detection limits, I2C bus recovery and
+  timing on a real Pico (M13), the drag constant in two places, the re-entry display (never seen in a
+  browser), and no table view of the charts. `.vscode/` is untracked and was left alone.
+
+### Next step
+Marc-Antoine's publishing steps, then close M6 here with their results. After that, M7: the INA219
+power monitor (real register map), the eclipse and LOW_POWER mode.
+
 ## 2026-11-29: M5 Faults and environment
 
 Branch `m5-faults-environment`, not pushed. The final checks and this entry are from 2026-12-01.

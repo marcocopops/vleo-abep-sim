@@ -62,6 +62,18 @@ any of that history public, follow `docs/publishing.md`.
 | [picotool](https://github.com/raspberrypi/picotool) | 2.3.1 (commit `2041936441b48a3cc53ae3da9e805229fe8f4e18`) | BSD-3-Clause | Built without libusb. Used only by the SDK build (UF2 conversion, binary info) |
 | [Unity](https://github.com/ThrowTheSwitch/Unity) | v2.7.0 (commit `b6763fbd9cedfacaa89e2ad9fd00d615a234e355`) | MIT, © 2007–26 Mike Karlesky, Mark VanderVoord, Greg Williams (`LICENSE.txt`) | C unit test framework. Only `src/unity.c` is compiled, into the **host** test executables (`make fw-test`). Never linked into the firmware. Pinned by commit rather than by tarball checksum, because GitHub archive tarballs are not guaranteed to be byte-stable |
 
+## GitHub Actions (only in the workflows, not shipped)
+
+GitHub's own actions, pinned by commit. The versions and hashes come from GitHub's API (2026-12-02).
+
+| Action | Version | Commit | License |
+|---|---|---|---|
+| actions/checkout | 7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` | MIT |
+| actions/upload-pages-artifact (it uses actions/upload-artifact, also pinned by commit) | 5.0.0 | `fc324d3547104276b827a68afc52ff2a11cc49c9` | MIT |
+| actions/deploy-pages | 5.0.1 | `368f82528645a54fb793d4d04e342629a3f51346` | MIT |
+
+`make demo-gif` uses Pillow 10.2 from the host to make `docs/media/demo.gif`. Pillow itself is not shipped.
+
 ## Web development dependencies (not shipped, except Vite's helper above)
 
 Pinned exactly in `web/package.json`; the full tree is locked in `web/package-lock.json`.
