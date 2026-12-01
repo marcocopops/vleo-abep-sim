@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { I2cDevice, I2cTransaction } from '../../src/devices/i2c-bus';
-import { bootromB1 } from '../../src/emu/bootrom';
+import { bootrom } from '../../src/emu/bootrom';
 import { Machine } from '../../src/emu/machine';
 
 const IC_TAR = 0x04;
@@ -38,7 +38,7 @@ class RecordingDevice implements I2cDevice {
 }
 
 function setup() {
-  const machine = new Machine(bootromB1, new Uint8Array(0));
+  const machine = new Machine(bootrom, new Uint8Array(0));
   const i2c = machine.mcu.i2c[0];
   const device = new RecordingDevice();
   const log: I2cTransaction[] = [];

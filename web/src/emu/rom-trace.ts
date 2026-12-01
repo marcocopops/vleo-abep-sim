@@ -1,7 +1,8 @@
 // Diagnostic: record how firmware uses the boot ROM (16 KB at 0x00000000-0x00003FFF;
 // rp2040js: RP2040.bootrom = Uint32Array(4096), src/rp2040.ts).
-// Feeds the "ROM usage" section of docs/emulator-support.md, which is the specification
-// for the project's own minimal bootrom stub (blocking for M6).
+// Feeds the "ROM usage" section of docs/emulator-support.md, the specification of our boot
+// ROM stub (web/bootrom/bootrom.S). The stub's tables are empty, so only the fixed fields
+// and the lookup function have names.
 //
 // ROM header layout, from pico-bootrom-rp2040 bootrom/bootrom_rt0.S: after the vectors,
 // 0x10 'M','u' magic, 0x12 compatibility byte, 0x13 ROM version, then 16-bit pointers to the

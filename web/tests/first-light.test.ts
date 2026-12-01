@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { benchmarkInterpreter } from '../src/emu/bench';
 import { Board, DEFAULT_ENV } from '../src/emu/board';
-import { bootromB1 } from '../src/emu/bootrom';
+import { bootrom } from '../src/emu/bootrom';
 import { Machine } from '../src/emu/machine';
 import { RomTracer, romSymbols } from '../src/emu/rom-trace';
 import { EVENT } from '../src/link/tmtc';
@@ -27,7 +27,7 @@ beforeAll(() => {
 
 /** Boot the firmware with the devices attached; UART output is not needed by the ROM checks below. */
 function boot(seconds: number) {
-  const machine = new Machine(bootromB1, firmware);
+  const machine = new Machine(bootrom, firmware);
   new Board(machine, { ...DEFAULT_ENV });
   return { machine, run: () => machine.runUntil(seconds * NS_PER_S) };
 }
@@ -55,7 +55,7 @@ describe('first light', () => {
 
   it('uses the boot ROM as documented in docs/emulator-support.md', () => {
     const { machine, run } = boot(5);
-    const tracer = new RomTracer(machine, romSymbols(bootromB1));
+    const tracer = new RomTracer(machine, romSymbols(bootrom));
     run();
     const usage = tracer.usage();
     console.info(`[rom-usage] ${JSON.stringify(usage)}`);
@@ -75,13 +75,13 @@ describe('ROM tracer (positive control)', () => {
     //   0x20000004  movs r1, r4        0x0021  ; r1 = code 'MS' (memset), preset in r4
     //   0x20000006  blx  r3            0x4798  ; call rom_table_lookup, preset in r3
     //   0x20000008  b    .             0xE7FE
-    const machine = new Machine(bootromB1, new Uint8Array(0));
-    const symbols = romSymbols(bootromB1);
+    const machine = new Machine(bootrom, new Uint8Array(0));
+    const symbols = romSymbols(bootrom);
     const tracer = new RomTracer(machine, symbols);
     const mcu = machine.mcu;
     [0x2014, 0x8800, 0x0021, 0x4798, 0xe7fe].forEach((op, i) => mcu.writeUint16(0x20000000 + 2 * i, op));
     // Read the lookup pointer from the image, not through the (traced) bus.
-    const lookup = new DataView(bootromB1.buffer).getUint16(0x18, true) & ~1;
+    const lookup = new DataView(bootrom.buffer).getUint16(0x18, true) & ~1;
     mcu.core.registers[3] = lookup | 1;
     mcu.core.registers[4] = 0x534d; // 'M' | 'S' << 8
     mcu.core.PC = 0x20000000;
@@ -97,7 +97,7 @@ describe('ROM tracer (positive control)', () => {
 
 describe('rp2040js interpreter speed (report only)', () => {
   it('runs the SRAM benchmark loop', () => {
-    const r = benchmarkInterpreter(bootromB1, 2000);
+    const r = benchmarkInterpreter(bootrom, 2000);
     console.info(
       `[bench] Node ${process.version}: ${r.instructions} instructions, ${r.cycles} cycles in ` +
         `${r.wallMs.toFixed(0)} ms = ${r.mhz.toFixed(1)} MHz emulated`,

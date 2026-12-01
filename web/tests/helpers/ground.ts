@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Board, DEFAULT_ENV, type BoardEnv } from '../../src/emu/board';
-import { bootromB1 } from '../../src/emu/bootrom';
+import { bootrom } from '../../src/emu/bootrom';
 import { Machine } from '../../src/emu/machine';
 import { Deframer } from '../../src/link/deframer';
 import { decodeFrame, type DecodedPacket, type PacketError } from '../../src/link/packet';
@@ -45,7 +45,7 @@ export class Ground {
   pendingBytes = 0;
 
   constructor(firmware: Uint8Array) {
-    this.machine = new Machine(bootromB1, firmware, {
+    this.machine = new Machine(bootrom, firmware, {
       onUartByte: (port, byte) => {
         if (port === 0) this.onByte(byte);
       },

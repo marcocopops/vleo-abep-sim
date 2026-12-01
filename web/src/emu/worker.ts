@@ -4,7 +4,7 @@
 
 import { benchmarkInterpreter } from './bench';
 import { Board, DEFAULT_ENV, NO_FAULTS, type BoardEnv, type BoardFaults } from './board';
-import { bootromB1 } from './bootrom';
+import { bootrom } from './bootrom';
 import { EmulatorError, Machine } from './machine';
 import type { EmuStats, MainToWorker, UartPort, WorkerToMain } from './protocol';
 
@@ -57,7 +57,7 @@ function createMachine(): void {
   if (!firmware) return;
   uartBuf[0].length = 0;
   uartBuf[1].length = 0;
-  machine = new Machine(bootromB1, firmware, {
+  machine = new Machine(bootrom, firmware, {
     onUartByte: (port: UartPort, byte: number) => uartBuf[port].push(byte),
     onLog: (level, source, message) => post({ type: 'log', level, source, message }),
   });
@@ -185,7 +185,7 @@ self.onmessage = (ev: MessageEvent<MainToWorker>) => {
     case 'bench': {
       const wasRunning = running;
       pause();
-      const r = benchmarkInterpreter(bootromB1, 2000);
+      const r = benchmarkInterpreter(bootrom, 2000);
       post({ type: 'bench', mhz: r.mhz, instructions: r.instructions, wallMs: r.wallMs });
       if (wasRunning) start();
       break;

@@ -21,7 +21,7 @@ FW_BUILD_ID = $(shell h=$$(git rev-parse --short=8 HEAD 2>/dev/null) && echo 0x$
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test vectors vectors-check web-deps web-dev web-build web-test browser-check coldboot-experiment check clean
+.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check web-deps web-dev web-build web-test browser-check check clean
 
 image: $(STAMP)
 
@@ -59,6 +59,16 @@ vectors-check: $(STAMP)
 	  python3 tools/vectors/make_vectors.py --check && \
 	  python3 tools/vectors/check_coverage.py'
 
+## Boot ROM stub, for the emulator only (docs/decisions/0003-bootrom-stub.md) --
+
+# Assemble web/bootrom/bootrom.S and generate web/src/emu/bootrom.ts.
+bootrom: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) python3 tools/bootrom/make_bootrom.py
+
+# The committed web/src/emu/bootrom.ts matches its source.
+bootrom-check: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) python3 tools/bootrom/make_bootrom.py --check
+
 ## Web ----------------------------------------------------------------------
 
 web/node_modules/.package-lock.json: web/package-lock.json | $(STAMP)
@@ -83,14 +93,10 @@ BROWSERS ?= all
 browser-check: fw web-build
 	IMAGE=$(IMAGE) tools/browser-check/run.sh $(BROWSERS)
 
-# Does rp2040js boot the firmware from the boot ROM reset vector? (docs/emulator-support.md)
-coldboot-experiment: fw web-deps
-	$(DOCKER_RUN) $(IMAGE) node tools/experiments/coldboot.mjs
-
 ## Aggregate ----------------------------------------------------------------
 
 # web-test boots the real firmware, so it needs fw first.
-check: fw fw-test
+check: bootrom-check fw fw-test
 	$(MAKE) web-test
 	$(MAKE) vectors-check
 	$(MAKE) web-build

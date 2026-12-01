@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { SpiDevice, SpiTransaction } from '../../src/devices/spi-bus';
-import { bootromB1 } from '../../src/emu/bootrom';
+import { bootrom } from '../../src/emu/bootrom';
 import { Machine } from '../../src/emu/machine';
 
 const SSPCR0 = 0x00;
@@ -41,7 +41,7 @@ class RecordingDevice implements SpiDevice {
 }
 
 function setup({ cr0 = CR0_8BIT, cr1 = CR1_SSE } = {}) {
-  const machine = new Machine(bootromB1, new Uint8Array(0));
+  const machine = new Machine(bootrom, new Uint8Array(0));
   const { mcu } = machine;
   const spi = mcu.spi[0];
   const device = new RecordingDevice();

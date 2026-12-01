@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import { PPU01_FAULT, PPU01_OP, PPU01_STATUS, ppu01Crc8 } from '../src/devices/ppu01';
 import { Board, DEFAULT_ENV, NO_FAULTS, type BoardFaults } from '../src/emu/board';
-import { bootromB1 } from '../src/emu/bootrom';
+import { bootrom } from '../src/emu/bootrom';
 import { Machine } from '../src/emu/machine';
 
-const board = () => new Board(new Machine(bootromB1, new Uint8Array(0)), { ...DEFAULT_ENV });
+const board = () => new Board(new Machine(bootrom, new Uint8Array(0)), { ...DEFAULT_ENV });
 
 /** STATUS and FAULT_CODE in the reply to SET_THRUST 0. */
 function ppuState(b: Board): number[] {
