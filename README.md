@@ -39,4 +39,5 @@ make check     # what CI runs
 
 ## License
 
-To be decided by the author before the first public release.
+[MIT](LICENSE), © 2026 Marc-Antoine Meunier. Third-party components have their own licenses:
+see `docs/third-party.md`.
