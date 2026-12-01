@@ -21,7 +21,7 @@ FW_BUILD_ID = $(shell h=$$(git rev-parse --short=8 HEAD 2>/dev/null) && echo 0x$
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check notices notices-check objects-check dist-check web-deps web-dev web-build web-test browser-check check clean
+.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check notices notices-check objects-check dist-check deploy deploy-dry-run web-deps web-dev web-build web-test browser-check check clean
 
 image: $(STAMP)
 
@@ -118,6 +118,29 @@ BROWSERS ?= all
 APP_BASE ?= /
 browser-check: fw web-build
 	IMAGE=$(IMAGE) APP_BASE=$(APP_BASE) tools/browser-check/run.sh $(BROWSERS)
+
+## Deploy (docs/publishing.md) -------------------------------------------
+
+# Where to copy web/dist, for example user@server:/path/to/site. Set it in deploy.mk, which
+# git ignores, or in the environment, so that it stays out of the repository.
+-include deploy.mk
+DEPLOY_TARGET ?=
+
+# No --delete: a wrong target cannot erase other files. Old scripts and style sheets stay on
+# the server, because their names contain a hash.
+DEPLOY_RSYNC := rsync -rtz --chmod=D755,F644 --itemize-changes
+
+# make runs these lines in order and stops at the first one that fails.
+deploy:
+	@test -n "$(DEPLOY_TARGET)" || { echo "DEPLOY_TARGET is not set (docs/publishing.md)" >&2; exit 2; }
+	$(MAKE) check
+	$(DEPLOY_RSYNC) -- web/dist/ "$(DEPLOY_TARGET)"
+
+# Show what deploy would copy from the current web/dist, without copying anything.
+deploy-dry-run:
+	@test -n "$(DEPLOY_TARGET)" || { echo "DEPLOY_TARGET is not set (docs/publishing.md)" >&2; exit 2; }
+	$(MAKE) dist-check
+	$(DEPLOY_RSYNC) --dry-run -- web/dist/ "$(DEPLOY_TARGET)"
 
 ## Aggregate ----------------------------------------------------------------
 
