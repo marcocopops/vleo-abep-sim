@@ -1,0 +1,47 @@
+# Third-party objects linked into the firmware, with their license reviewed (2026-12-02).
+# Checked by check_objects.py. The notices are in make_notices.py.
+
+# Added by the linker (ld): short jumps between code that is too far apart, such as flash
+# and RAM. They are part of the linker's output, not a separate library.
+linker stubs
+
+# GPL-3.0-or-later with the GCC Runtime Library Exception
+libgcc.a(_dvmd_tls.o)
+
+# newlib: see its notices
+libg.a(libc_a-memcpy-stub.o)
+libg.a(libc_a-memset.o)
+libg.a(libc_a-strlen-stub.o)
+
+# MIT, Marco Paland
+src/rp2_common/pico_printf/printf.c.o
+
+# BSD-3-Clause, Raspberry Pi. boot2 is generated from boot2_w25q080.S, same license.
+src/rp2040/boot_stage2/CMakeFiles/bs2_default_library.dir/bs2_default_padded_checksummed.S.o
+src/common/hardware_claim/claim.c.o
+src/common/pico_sync/lock_core.c.o
+src/common/pico_sync/mutex.c.o
+src/common/pico_time/time.c.o
+src/common/pico_time/timeout_helper.c.o
+src/rp2_common/hardware_clocks/clocks.c.o
+src/rp2_common/hardware_gpio/gpio.c.o
+src/rp2_common/hardware_i2c/i2c.c.o
+src/rp2_common/hardware_irq/irq.c.o
+src/rp2_common/hardware_pll/pll.c.o
+src/rp2_common/hardware_spi/spi.c.o
+src/rp2_common/hardware_sync/sync.c.o
+src/rp2_common/hardware_sync_spin_lock/sync_spin_lock.c.o
+src/rp2_common/hardware_ticks/ticks.c.o
+src/rp2_common/hardware_timer/timer.c.o
+src/rp2_common/hardware_uart/uart.c.o
+src/rp2_common/hardware_xosc/xosc.c.o
+src/rp2_common/pico_clib_interface/newlib_interface.c.o
+src/rp2_common/pico_crt0/crt0.S.o
+src/rp2_common/pico_divider/divider_hardware.S.o
+src/rp2_common/pico_int64_ops/pico_int64_ops_aeabi.S.o
+src/rp2_common/pico_platform_panic/panic.c.o
+src/rp2_common/pico_runtime/runtime.c.o
+src/rp2_common/pico_runtime_init/runtime_init.c.o
+src/rp2_common/pico_runtime_init/runtime_init_clocks.c.o
+src/rp2_common/pico_standard_binary_info/standard_binary_info.c.o
+src/rp2_common/pico_stdio/stdio.c.o

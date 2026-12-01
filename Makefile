@@ -21,7 +21,7 @@ FW_BUILD_ID = $(shell h=$$(git rev-parse --short=8 HEAD 2>/dev/null) && echo 0x$
 FW_TEST_BUILD := build/fw-test
 WEB_FW_DIR := web/public/fw
 
-.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check web-deps web-dev web-build web-test browser-check check clean
+.PHONY: image fw fw-test vectors vectors-check bootrom bootrom-check notices notices-check objects-check dist-check web-deps web-dev web-build web-test browser-check check clean
 
 image: $(STAMP)
 
@@ -69,6 +69,31 @@ bootrom: $(STAMP)
 bootrom-check: $(STAMP)
 	$(DOCKER_RUN) $(IMAGE) python3 tools/bootrom/make_bootrom.py --check
 
+## Licenses (docs/third-party.md) ------------------------------------------
+
+# Generate web/public/THIRD-PARTY-NOTICES.txt from the pinned dependencies.
+notices: web-deps
+	$(DOCKER_RUN) $(IMAGE) python3 tools/notices/make_notices.py
+
+# The committed notices match the pinned dependencies.
+notices-check: web-deps
+	$(DOCKER_RUN) $(IMAGE) python3 tools/notices/make_notices.py --check
+
+# All third-party code linked into the firmware has been reviewed. Needs fw to have run.
+objects-check: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) bash -c 'set -o pipefail; \
+	  size=$$(arm-none-eabi-size $(FW_BUILD)/vleo_fw.elf | awk "NR == 2 { print \$$4 }") && \
+	  python3 tools/notices/check_objects.py $(FW_BUILD)/vleo_fw.elf.map "$$size"'
+
+# The built site is ready to publish. Needs web-build to have run.
+dist-check: $(STAMP)
+	$(DOCKER_RUN) $(IMAGE) python3 tools/check-dist/check_dist.py web/dist
+
+# Vite copies web/public/ to the site, so the license is served from there.
+web/public/LICENSE.txt: LICENSE
+	@mkdir -p $(@D)
+	cp LICENSE $@
+
 ## Web ----------------------------------------------------------------------
 
 web/node_modules/.package-lock.json: web/package-lock.json | $(STAMP)
@@ -76,10 +101,10 @@ web/node_modules/.package-lock.json: web/package-lock.json | $(STAMP)
 
 web-deps: $(STAMP) web/node_modules/.package-lock.json
 
-web-dev: web-deps
+web-dev: web-deps web/public/LICENSE.txt
 	$(DOCKER_RUN) $(DOCKER_TTY) -p 5173:5173 -w /work/web $(IMAGE) npx vite --host 0.0.0.0 --port 5173 --strictPort
 
-web-build: web-deps
+web-build: web-deps web/public/LICENSE.txt
 	$(DOCKER_RUN) -w /work/web $(IMAGE) npm run build
 
 web-test: web-deps
@@ -97,9 +122,12 @@ browser-check: fw web-build
 
 # web-test boots the real firmware, so it needs fw first.
 check: bootrom-check fw fw-test
+	$(MAKE) objects-check
+	$(MAKE) notices-check
 	$(MAKE) web-test
 	$(MAKE) vectors-check
 	$(MAKE) web-build
+	$(MAKE) dist-check
 
 clean:
 	rm -rf build web/dist $(WEB_FW_DIR)
