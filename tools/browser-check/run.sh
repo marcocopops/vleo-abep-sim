@@ -6,7 +6,8 @@
 # Serves web/dist with `vite preview` in the dev image, launches each browser headless with a
 # throwaway profile, and drives it from a Node script (also in the image) on the host network.
 # Requires: `make fw web-build` done, Docker, and google-chrome and/or firefox on the host.
-# Env: IMAGE (dev image tag, set by the Makefile).
+# Env: IMAGE (dev image tag, set by the Makefile), APP_BASE (path to serve the site from,
+# default /; for example /vleo-abep-sim/ as on GitHub Pages).
 set -euo pipefail
 
 which_browsers=${1:-all}
@@ -15,7 +16,9 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 app_port=5174
 chrome_port=9333
 firefox_port=9334
-app_url="http://127.0.0.1:${app_port}/"
+app_base=${APP_BASE:-/}
+[[ "$app_base" == /*/ || "$app_base" == / ]] || { echo "APP_BASE must start and end with /" >&2; exit 2; }
+app_url="http://127.0.0.1:${app_port}${app_base}"
 
 [[ -f "$repo/web/dist/index.html" && -f "$repo/web/dist/fw/firmware.bin" ]] \
   || { echo "web/dist incomplete: run 'make fw web-build' first" >&2; exit 2; }
@@ -45,7 +48,7 @@ node_in_image() {
 }
 
 server=$(docker run -d --rm --network host -u "$(id -u):$(id -g)" -v "$repo:/work" -w /work/web \
-  "$IMAGE" npx vite preview --host 127.0.0.1 --port "$app_port" --strictPort)
+  "$IMAGE" npx vite preview --base "$app_base" --host 127.0.0.1 --port "$app_port" --strictPort)
 wait_http "$app_url" 30
 
 status=0

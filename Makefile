@@ -113,10 +113,11 @@ web-test: web-deps
 ## Manual checks (not part of `check`) --------------------------------------
 
 # Headless Chrome and Firefox on the host drive the built app (web/dist).
-# BROWSERS=chrome|firefox|all
+# BROWSERS=chrome|firefox|all, APP_BASE=/some/path/ to serve the same build from a sub-folder
 BROWSERS ?= all
+APP_BASE ?= /
 browser-check: fw web-build
-	IMAGE=$(IMAGE) tools/browser-check/run.sh $(BROWSERS)
+	IMAGE=$(IMAGE) APP_BASE=$(APP_BASE) tools/browser-check/run.sh $(BROWSERS)
 
 ## Aggregate ----------------------------------------------------------------
 

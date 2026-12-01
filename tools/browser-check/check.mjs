@@ -60,6 +60,25 @@ const setControlJs = (id, value) => `(() => {
 })()`;
 const PLUME = { what: 'plume', canvas: '#orbit', rgb: [0xff, 0x9b, 0xf5] };
 
+// The About panel, and the license files as the browser gets them through the panel's links.
+// Synchronous requests, because the drivers cannot wait for a promise.
+const ABOUT_JS = `JSON.stringify((() => {
+  const about = document.getElementById('about');
+  const get = (a) => {
+    const r = new XMLHttpRequest();
+    r.open('GET', a.href, false);
+    r.send();
+    return { path: new URL(a.href).pathname, status: r.status, text: r.responseText };
+  };
+  return {
+    visible: about.getClientRects().length > 0,
+    headings: Array.from(about.querySelectorAll('h3'), (h) => h.textContent),
+    link: document.querySelector('header a[href="#about"]') !== null,
+    base: new URL('.', document.baseURI).pathname,
+    files: Array.from(about.querySelectorAll('a'), get),
+  };
+})())`;
+
 /** Run the page through the whole check and return what it showed at each step. */
 export async function collect(evaluate) {
   const panels = async () => JSON.parse(await evaluate(PANELS_JS));
@@ -67,6 +86,7 @@ export async function collect(evaluate) {
 
   await sleep(RUN_MS);
   const ua = await evaluate('navigator.userAgent');
+  const about = JSON.parse(await evaluate(ABOUT_JS));
   const before = await panels();
   await click('tc-ping');
   await sleep(PING_WAIT_MS);
@@ -129,7 +149,7 @@ export async function collect(evaluate) {
   await sleep(BENCH_WAIT_MS);
   const bench = (await evaluate(CONSOLE_JS)).split('\n').find((l) => l.includes('benchmark:')) ?? '';
   return {
-    ua, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, faults, pixels, stats, bench,
+    ua, about, link, before, hkAfter, later, paused, stillPaused, afterReset, afterRestart, loop, faults, pixels, stats, bench,
   };
 }
 
@@ -196,6 +216,21 @@ async function collectFaults(evaluate, panels, click) {
   await sleep(STORM_WAIT_MS);
   await record('calm');
   return steps;
+}
+
+/** Judge the About panel. The vite preview server answers 200 for any path, so the text matters. */
+function aboutFailures(about) {
+  const failures = [];
+  if (!about.visible || !about.link) failures.push('the About panel or its header link is missing');
+  if (about.headings.join() !== 'Real,Simplified') failures.push(`About headings: ${about.headings}`);
+  for (const [name, start] of [
+    ['LICENSE.txt', 'MIT License\n\nCopyright (c) 2026 Marc-Antoine Meunier'],
+    ['THIRD-PARTY-NOTICES.txt', 'Third-party notices for vleo-abep-sim'],
+  ]) {
+    const file = about.files.find((f) => f.path === about.base + name);
+    if (file?.status !== 200 || !file.text.startsWith(start)) failures.push(`cannot load ${about.base}${name}`);
+  }
+  return failures;
 }
 
 /** Judge the M5 steps. The exact checks are in web/tests/fdir-system.test.ts. */
@@ -383,6 +418,7 @@ export function verdict(result, logs) {
   });
 
   failures.push(...faultFailures(result.faults));
+  failures.push(...aboutFailures(result.about));
 
   const ratio = /([\d.]+)× real time/.exec(stats);
   if (!ratio) failures.push(`cannot read real-time ratio from stats: "${stats}"`);
@@ -403,6 +439,7 @@ export function report(result, logs, failures) {
   console.log(`UA:    ${result.ua}`);
   console.log(`stats: ${result.stats}`);
   console.log(`bench: ${result.bench}`);
+  console.log(`about: served from ${result.about.base}, links ${result.about.files.map((f) => `${f.path} (${f.status}, ${f.text.length} characters)`).join(', ')}`);
   console.log(`HK:    ${JSON.stringify(result.hkAfter)}`);
   console.log(`drawn: ${DRAWN.map(({ what }, i) => `${what} ${result.pixels[i]} px`).join(', ')}`);
   for (const step of ['before', 'later', 'paused', 'stillPaused', 'afterReset', 'afterRestart']) {

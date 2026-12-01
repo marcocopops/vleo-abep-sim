@@ -12,6 +12,7 @@
         Real RP2040 firmware (Pico SDK) running in the rp2040js emulator, in a Web Worker.
         The ground link below is the firmware's real UART0 protocol (COBS-framed packets with a CRC,
         inspired by CCSDS/PUS, not compliant with them).
+        <a href="#about">What is real, and what is simplified?</a>
       </p>
     </header>
     <div class="toolbar">
@@ -90,6 +91,34 @@
         </section>
       </aside>
     </main>
+    <section class="panel about" id="about">
+      <h2>About</h2>
+      <div class="about-columns">
+        <div>
+          <h3>Real</h3>
+          <ul>
+            <li><strong>The firmware:</strong> C built with the Pico SDK for the Raspberry Pi Pico (RP2040). The emulator runs its compiled code one instruction at a time. There is no special version for the browser.</li>
+            <li><strong>The drivers:</strong> they use the RP2040's emulated I2C, SPI and UART registers, and exchange the bytes defined in each device's datasheet.</li>
+            <li><strong>The ground link:</strong> COBS framing, a CRC-16 and packets, encoded and decoded separately in C and TypeScript. Both are tested against the same examples.</li>
+            <li><strong>The fault handling:</strong> the firmware only sees faults through its buses, like real hardware faults.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Simplified</h3>
+          <ul>
+            <li><strong>The physics</strong> is a toy model. It is not to scale, and it is not a prediction tool. Its values were chosen for the demo.</li>
+            <li><strong>The sensor and the thruster unit</strong> are invented, each with its own datasheet. They are not based on any real product.</li>
+            <li><strong>Bus timing</strong> is not emulated for I2C and SPI: a transfer takes no bus time. The firmware has not run on a real Pico yet.</li>
+            <li><strong>The boot ROM</strong> is a small stub written for this emulator. A real Pico uses its own.</li>
+            <li><strong>Time:</strong> the orbit runs 90 times faster than the firmware, so one orbit takes about a minute.</li>
+          </ul>
+        </div>
+      </div>
+      <p>
+        A personal project by Marc-Antoine Meunier, built with Claude Code. MIT License:
+        <a href="./LICENSE.txt">license</a> · <a href="./THIRD-PARTY-NOTICES.txt">third-party notices</a>.
+      </p>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
